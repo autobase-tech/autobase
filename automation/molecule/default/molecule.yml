@@ -1,8 +1,8 @@
 ---
 platforms:
   - &postgres_node
-    name: pgnode01
-    hostname: pgnode01
+    name: shard0-pg01
+    hostname: shard0-pg01
     image: "${IMAGE_NAMESPACE:-geerlingguy}/docker-${IMAGE_DISTRO:-ubuntu2404}-ansible:${IMAGE_TAG:-latest}"
     networks:
       - name: test_docker_network
@@ -28,24 +28,24 @@ platforms:
     groups: [postgres_cluster, master, etcd_cluster, consul_instances]
 
   - <<: *postgres_node
-    name: pgnode02
-    hostname: pgnode02
+    name: shard0-pg02
+    hostname: shard0-pg02
     networks:
       - name: test_docker_network
         ipv4_address: 10.172.0.21
     groups: [postgres_cluster, replica, etcd_cluster, consul_instances]
 
   - <<: *postgres_node
-    name: pgnode03
-    hostname: pgnode03
+    name: shard1-pg01
+    hostname: shard1-pg01
     networks:
       - name: test_docker_network
         ipv4_address: 10.172.0.22
     groups: [postgres_cluster, master, etcd_cluster, consul_instances]
 
   - <<: *postgres_node
-    name: pgnode04
-    hostname: pgnode04
+    name: shard1-pg02
+    hostname: shard1-pg02
     networks:
       - name: test_docker_network
         ipv4_address: 10.172.0.23
@@ -53,8 +53,11 @@ platforms:
 
 provisioner:
   inventory:
+    group_vars:
+      all:
+        cluster_name: orders-db
     host_vars:
-      pgnode01: {shard_id: 0, consul_node_role: server}
-      pgnode02: {shard_id: 0, consul_node_role: server}
-      pgnode03: {shard_id: 1, consul_node_role: server}
-      pgnode04: {shard_id: 1, consul_node_role: client}
+      shard0-pg01: {shard_id: 0, consul_node_role: server}
+      shard0-pg02: {shard_id: 0, consul_node_role: server}
+      shard1-pg01: {shard_id: 1, consul_node_role: server}
+      shard1-pg02: {shard_id: 1, consul_node_role: client}
