@@ -101,6 +101,9 @@ PgDog maintenance mode applies to each router as a whole. For automatic maintena
 `target_shard=all`. Before upgrading or rolling back a selected shard, stop client traffic and drain in-flight
 transactions for that shard separately, then pass `-e pgdog_pool_pause=false` together with `-e target_shard=N`.
 
+Keep the `patroni.yml.bkp` and `patroni.yml.bkp.primary` files generated on each node during upgrade preparation.
+The primary record lets rollback start the former leader of each shard, including after a switchover.
+
 In some scenarios, if errors occur, the pg_upgrade.yml playbook may automatically initiate a rollback. Alternatively, if the automatic rollback does not occur, you can manually execute the pg_upgrade_rollback playbook to revert the changes.
 
 The rollback operation is performed by starting the Patroni cluster with the old version of PostgreSQL using the same PGDATA. The playbook first checks the health of the current cluster, verifies the version of PostgreSQL, and ensures the new PostgreSQL is not running. If these checks pass, the playbook switches back to the old PostgreSQL paths and restarts the Patroni service.

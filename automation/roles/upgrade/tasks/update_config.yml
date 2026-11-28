@@ -7,6 +7,13 @@
     dest: "{{ patroni_config_file }}.bkp"
     remote_src: true
 
+- name: Record the upgrade primary alongside the rollback configuration
+  ansible.builtin.copy:
+    content: "{{ patroni_shard_primaries | first }}\n"
+    dest: "{{ patroni_config_file }}.bkp.primary"
+    mode: "0600"
+  when: autobase_shards is defined
+
 - name: Remove patroni.dynamic.json file
   ansible.builtin.file:
     path: "{{ pg_old_datadir }}/patroni.dynamic.json"
