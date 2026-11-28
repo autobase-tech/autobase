@@ -25,24 +25,23 @@
         name: vitabaks.autobase.common
 
     - name: Require Patroni restart node name
+      run_once: true # noqa run-once
       ansible.builtin.assert:
         that: patroni_restart_node_name | default('') | length > 0
         fail_msg: >-
           Set patroni_restart_node_name to the Patroni node name to restart.
-      when: inventory_hostname == patroni_shard_hosts[0]
 
     - name: Validate Patroni restart node exists
+      run_once: true # noqa run-once
       ansible.builtin.assert:
         that: >-
           patroni_restart_node_name | default('') in
-          (groups.get('postgres_cluster', [])
+          (ansible_play_hosts
           | map('extract', hostvars)
           | map(attribute='ansible_hostname')
           | list)
         fail_msg: >-
-          Patroni restart node '{{ patroni_restart_node_name | default('') }}' was not found in cluster
-          '{{ patroni_scope }}'.
-      when: inventory_hostname == patroni_shard_hosts[0]
+          Patroni restart node '{{ patroni_restart_node_name | default('') }}' was not found in the selected PostgreSQL nodes.
 
     - name: "[Prepare] Get Patroni Cluster Leader Node"
       ansible.builtin.uri:
