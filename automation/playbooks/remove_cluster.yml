@@ -17,6 +17,13 @@
         fail_msg: Removing a shard changes the fixed topology. Use remove_node to remove a replica.
   tasks:
     - block:
+        - name: Stop and disable PgDog service
+          ansible.builtin.service:
+            name: pgdog
+            state: stopped
+            enabled: false
+          when: pgdog_install | bool
+
         - name: Stop and disable patroni service
           ansible.builtin.service:
             name: patroni
