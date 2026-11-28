@@ -70,8 +70,13 @@ class PgDogRoutesTests(unittest.TestCase):
         candidate = logical.pgdog_switch_shards(self.config, self.pairs)
         config = tomllib.loads(candidate["config"])
         for pool in ("orders", "postgres"):
-            self.assertEqual(self.hosts_by_shard(config, pool), {0: [("10.0.0.20", 6432)],
-                                                                1: [("10.0.0.21", 5432), ("10.0.0.22", 5432)]})
+            self.assertEqual(
+                self.hosts_by_shard(config, pool),
+                {
+                    0: [("10.0.0.20", 6432)],
+                    1: [("10.0.0.21", 5432), ("10.0.0.22", 5432)],
+                },
+            )
         self.assertEqual(config["sharded_tables"], tomllib.loads(self.config)["sharded_tables"])
         self.assertTrue(all(entry["pool_size"] == 20 for entry in config["databases"]))
         self.assertEqual(candidate["port"], 6432)
