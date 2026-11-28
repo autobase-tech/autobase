@@ -141,7 +141,7 @@ To move an existing unsharded workload to multiple shards, deploy a separate sha
 | Databases | The `*` wildcard serves all of them | Only the configured ones. Run `config_pgcluster.yml` with the tag `pgdog_conf` after creating a database |
 | Pool size | Local to each node | Each instance connects to the primary, so count `pool_size * <number of nodes>`, per database and per user. The pre-checks compare the lowest possible total with `max_connections` |
 | In-place major upgrade | `PAUSE` | `MAINTENANCE ON` holds the client queries and lets the running transactions finish |
-| Blue-green upgrade | Autobase can redirect traffic through PgBouncer | For sharded clusters, Autobase pauses all routers and switches the selected shard routes. See [sharded blue-green upgrades](../upgrade/README.md#sharded-clusters-with-pgdog) |
+| Blue-green upgrade | Autobase can redirect traffic through PgBouncer | Autobase pauses all routers and switches the source cluster or the selected shards. See [blue-green upgrades](../upgrade/README.md#blue-green-upgrade-method) |
 | Monitoring | Netdata collector, `pgbouncer_exporter` | Built-in OpenMetrics endpoint on `pgdog_openmetrics_port`, enabled by `prometheus_exporters_install` |
 
 ## Role Variables

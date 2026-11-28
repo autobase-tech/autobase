@@ -102,8 +102,8 @@ pgdog_pool_pause: true # Requires all PgDog hosts. Set false when draining clien
 
 # Whether a connection pooler keeps the client connections while PostgreSQL is stopped.
 connection_pooler_pause: >-
-  {{ (pgbouncer_install | bool and pgbouncer_pool_pause | bool)
-     or (pgdog_install | bool and pgdog_pool_pause | bool and not logical_shards.explicit | default(false)) }}
+  {{ not logical_pgdog_cutover | default(false) and
+     ((pgbouncer_install | bool and pgbouncer_pool_pause | bool) or (pgdog_install | bool and pgdog_pool_pause | bool)) }}
 
 # if 'pgbackrest_install' is 'true'
 pgbackrest_stanza_upgrade: true # perform the "stanza-upgrade" command after the upgrade.

@@ -141,11 +141,11 @@
         tasks_from: source_databases
 
   tasks:
-    - name: Require reverse replication before switching sharded traffic back
+    - name: Require reverse replication before switching PgDog traffic back
       ansible.builtin.assert:
         that: pg_reverse_logical_replication | default(true) | bool
-        fail_msg: Enable and verify reverse logical replication before switching PgDog back to the source shards.
-      when: logical_shards.explicit
+        fail_msg: Enable and verify reverse logical replication before switching PgDog back to the source cluster.
+      when: logical_pgdog_cutover
 
     - name: Check reverse replication before holding traffic
       ansible.builtin.include_role:
@@ -154,7 +154,7 @@
       vars:
         max_replication_lag_bytes: "{{ pg_switchover_max_replication_lag_bytes }}"
         reverse_replication: true
-      when: logical_shards.explicit and inventory_hostname in groups['source_primary']
+      when: logical_pgdog_cutover and inventory_hostname in groups['source_primary']
 
     - name: Prepare PgDog routes for rollback
       ansible.builtin.import_role:
@@ -162,7 +162,7 @@
         tasks_from: pgdog_cutover_prepare
       vars:
         logical_switchover_rollback: true
-      when: logical_shards.explicit
+      when: logical_pgdog_cutover
 
     - name: Pause and drain all PgDog routers
       ansible.builtin.import_role:
@@ -170,7 +170,7 @@
         tasks_from: pgdog_cutover_maintenance
       vars:
         pgdog_cutover_state: enabled
-      when: logical_shards.explicit
+      when: logical_pgdog_cutover
 
     - name: Disable read-only mode on the old cluster (if enabled)
       ansible.builtin.include_role:
@@ -191,9 +191,9 @@
         name: vitabaks.autobase.upgrade
         tasks_from: replication_slot_lag
       vars:
-        max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool and not logical_shards.explicit else 0 }}"
-        read_only_mode_enabled: "{{ not logical_shards.explicit }}"
-        logical_capture_cutover_lsn: "{{ logical_shards.explicit }}"
+        max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool and not logical_pgdog_cutover else 0 }}"
+        read_only_mode_enabled: "{{ not logical_pgdog_cutover }}"
+        logical_capture_cutover_lsn: "{{ logical_pgdog_cutover }}"
         reverse_replication: true
       when: inventory_hostname in groups['source_primary']
 
@@ -207,6 +207,7 @@
         name: vitabaks.autobase.upgrade
         tasks_from: pgbouncer_restore
       when:
+        - not logical_pgdog_cutover
         - pgbouncer_install | default(false) | bool
         - inventory_hostname in groups['primary'] or
           inventory_hostname in groups['secondary']
@@ -226,7 +227,7 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.upgrade
         tasks_from: pgdog_cutover_apply
-      when: logical_shards.explicit
+      when: logical_pgdog_cutover
 
     - name: Rollback completed
       ansible.builtin.debug:

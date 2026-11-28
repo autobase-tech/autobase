@@ -4,7 +4,7 @@
     path: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml"
     checksum_algorithm: sha256
   delegate_to: "{{ item }}"
-  loop: "{{ groups.get('pgdog_routers', []) }}"
+  loop: "{{ groups.get('source_cluster', []) }}"
   register: pgdog_cutover_checksums
   run_once: true # noqa run-once
 
@@ -25,7 +25,7 @@
     backup: true
     mode: "0640"
   delegate_to: "{{ item }}"
-  loop: "{{ groups.get('pgdog_routers', []) }}"
+  loop: "{{ groups.get('source_cluster', []) }}"
   run_once: true # noqa run-once
   no_log: true
   diff: false
@@ -45,5 +45,5 @@
     path: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml.pending"
     state: absent
   delegate_to: "{{ item }}"
-  loop: "{{ groups.get('pgdog_routers', []) }}"
+  loop: "{{ groups.get('source_cluster', []) }}"
   run_once: true # noqa run-once

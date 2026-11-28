@@ -84,6 +84,18 @@ class PgDogRoutesTests(unittest.TestCase):
         self.assertEqual(self.hosts_by_shard(tomllib.loads(rollback)),
                          {0: [("10.0.0.20", 6432)], 1: [("10.0.0.11", 5432)]})
 
+    def test_switch_and_roll_back_unsharded_pools(self):
+        config = self.config.replace('shard = 0\n', '').replace('shard = 1\n', '')
+        blue = [["10.0.0.10", 5432], ["10.0.0.11", 5432]]
+        green = [["10.0.0.20", 5432]]
+        switched = logical.pgdog_switch_shards(config, {"": {"source": blue, "target": green}})["config"]
+        databases = tomllib.loads(switched)["databases"]
+        self.assertEqual([(entry["name"], entry["host"]) for entry in databases],
+                         [("orders", "10.0.0.20"), ("postgres", "10.0.0.20")])
+        self.assertTrue(all("shard" not in entry for entry in databases))
+        rollback = logical.pgdog_switch_shards(switched, {"": {"source": green, "target": blue}})["config"]
+        self.assertEqual(tomllib.loads(rollback), tomllib.loads(config))
+
     def test_rejects_mismatched_live_routes_or_missing_shards(self):
         mismatched = self.config.replace("10.0.0.11", "10.0.0.19", 1)
         with self.assertRaisesRegex(AnsibleFilterError, "current routes"):

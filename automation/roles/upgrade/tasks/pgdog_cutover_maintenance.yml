@@ -9,5 +9,5 @@
     check_postgres: false
     timeout: "{{ pg_pool_pause_stop_after }}"
   vars:
-    router_config: "{{ pgdog_cutover_configs[groups['pgdog_routers'][0]] }}"
+    router_config: "{{ pgdog_cutover_configs[groups['source_cluster'][0]] }}"
   run_once: true # noqa run-once
