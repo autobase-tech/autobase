@@ -2,25 +2,16 @@
 # 🚀 These tasks aim to validate the "custom_wal_dir" task
 # 🎯 The goal is to verify the correct display of renaming based on PostgreSQL version
 
-# 🔄 Set postgresql_version for the first test scenario
-- name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Define PG version as 18 for scenario 1
-  run_once: true
-  ansible.builtin.set_fact:
-    postgresql_version: 18
-
 # ======================================
 # 💻 Scenario: PostgreSQL version >= 10
 # ======================================
 
-# 🔄 Determine base pg_wal_dir name
-- name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Set pg_wal_dir based on postgresql_version
-  run_once: true
-  ansible.builtin.set_fact:
-    pg_wal_dir: "{{ 'pg_wal' if postgresql_version | int >= 10 else 'pg_xlog' }}"
-
 # 🔄 Determine the mv command based on postgresql_version
 - name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Determine mv command for scenario 1
   run_once: true
+  vars:
+    postgresql_version: 18
+    pg_wal_dir: "{{ 'pg_wal' if postgresql_version | int >= 10 else 'pg_xlog' }}"
   ansible.builtin.set_fact:
     mv_command_postgresql_version_18: "mv {{ postgresql_data_dir }}/{{ pg_wal_dir }} {{ postgresql_data_dir }}/{{ pg_wal_dir }}_old"
 
@@ -53,21 +44,12 @@
 # 💻 Scenario: PostgreSQL version < 10
 # =====================================
 
-# 🔄 Set postgresql_version for the second test scenario
-- name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Define PG version as 9.6 for scenario 2
-  run_once: true
-  ansible.builtin.set_fact:
-    postgresql_version: 9.6
-
-# 🔄 Determine base pg_wal_dir name
-- name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Set pg_wal_dir based on postgresql_version
-  run_once: true
-  ansible.builtin.set_fact:
-    pg_wal_dir: "{{ 'pg_wal' if postgresql_version | int >= 10 else 'pg_xlog' }}"
-
 # 🔄 Determine the mv command based on postgresql_version
 - name: Molecule.tests.roles.patroni.variables.custom_wal_dir | Determine mv command for scenario 2
   run_once: true
+  vars:
+    postgresql_version: 9.6
+    pg_wal_dir: "{{ 'pg_wal' if postgresql_version | int >= 10 else 'pg_xlog' }}"
   ansible.builtin.set_fact:
     mv_command_postgresql_version_9: "mv {{ postgresql_data_dir }}/{{ pg_wal_dir }} {{ postgresql_data_dir }}/{{ pg_wal_dir }}_old"
 

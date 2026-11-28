@@ -6,10 +6,11 @@
   hosts: all
   gather_facts: true
   vars: &pgdog_test_vars
-    # Variable tests can override postgresql_version. Use the version installed by converge.
-    pgdog_test_psql: "{{ '/usr/lib/postgresql/' ~ test_postgresql_version ~ '/bin/psql' if ansible_os_family == 'Debian'
-      else '/usr/pgsql-' ~ test_postgresql_version ~ '/bin/psql' }}"
+    postgresql_version: "{{ test_postgresql_version }}"
+    pgdog_test_psql: "{{ postgresql_bin_dir }}/psql"
     pgdog_test_uri: "postgresql://db1_user@127.0.0.1:6432/db1?sslmode=require&connect_timeout=10"
+  roles:
+    - vitabaks.autobase.common
   pre_tasks:
     - name: Gather network facts
       ansible.builtin.setup:
@@ -34,12 +35,6 @@
       when: bind_address is not defined
 
   tasks:
-    # 📝 Including the common variables for the Molecule default configuration
-    # This file contains all the necessary variables for the playbook
-    - name: Molecule.default.verify | Include Common Variables
-      ansible.builtin.include_vars:
-        file: ../../roles/common/defaults/main.yml
-
     # Including the test variables redefined in converge.yml
     - name: Molecule.default.verify | Include Test Variables
       ansible.builtin.include_vars:
@@ -64,12 +59,15 @@
 - name: Switch leadership on shard1
   ansible.builtin.import_playbook: ../../playbooks/switchover_pgcluster.yml
   vars:
+    postgresql_version: "{{ test_postgresql_version }}"
     target_shard: 1
 
 - name: Verify scoped switchover and PgDog writes
   hosts: postgres_cluster
   gather_facts: false
   vars: *pgdog_test_vars
+  roles:
+    - vitabaks.autobase.common
   tasks:
     - name: Verify that only shard1 changed leaders
       ansible.builtin.uri:
