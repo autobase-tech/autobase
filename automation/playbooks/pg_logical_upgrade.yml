@@ -1,15 +1,14 @@
 ---
+- name: Resolve logical shard pairs
+  ansible.builtin.import_playbook: pg_logical_topology.yml
+
 - name: "vitabaks.autobase.pg_logical_upgrade | Upgrade PostgreSQL to a new major version (blue-green deployment method)"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: true
   become: true
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
-    - name: Validate the topology for logical migration
-      ansible.builtin.import_tasks: tasks/check_logical_topology.yml
-      tags: always
-
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -67,27 +66,14 @@
       when: patroni_leader_result.status != 200
 
     # Stop, if no healthy Patroni leader node
-    - name: The Patroni cluster is unhealthy
-      ansible.builtin.fail:
-        msg: >-
-          No healthy leader node detected in {{ cluster_group }}.
-          Please ensure the cluster is up and nodes respond on REST API port ({{ patroni_restapi_port | default('8008') }}).
-      vars:
-        cluster_group: "{{ 'source_cluster' if inventory_hostname == (groups['source_cluster'] | first) else 'target_cluster' }}"
-        cluster_hosts: "{{ groups[cluster_group] }}"
-        healthy_leaders: >-
-          {{
-            cluster_hosts
-            | map('extract', hostvars)
-            | selectattr('patroni_leader_result.status', 'defined')
-            | selectattr('patroni_leader_result.status', 'equalto', 200)
-            | list
-            | length
-          }}
-      when:
-        - inventory_hostname == (groups['source_cluster'] | first) or
-          inventory_hostname == (groups['target_cluster'] | first)
-        - healthy_leaders == 0
+    - name: Require one healthy Patroni leader on each side of the shard pair
+      ansible.builtin.assert:
+        that: >-
+          patroni_shard_hosts | map('extract', hostvars)
+          | selectattr('patroni_leader_result.status', 'defined')
+          | selectattr('patroni_leader_result.status', 'equalto', 200) | list | length == 1
+        fail_msg: "Expected one healthy leader in the Patroni cluster containing {{ inventory_hostname }}."
+      when: inventory_hostname == patroni_shard_hosts[0]
 
     - name: Ensure the target Patroni cluster leader is a standby leader
       ansible.builtin.uri:
@@ -114,7 +100,7 @@
           No healthy standby leader node detected in target_cluster.
           Please ensure the standby cluster is up and nodes respond on REST API port ({{ patroni_restapi_port | default('8008') }}).
       vars:
-        cluster_hosts: "{{ groups['target_cluster'] }}"
+        cluster_hosts: "{{ patroni_shard_hosts }}"
         healthy_standby_leaders: >-
           {{
             cluster_hosts
@@ -134,7 +120,7 @@
         name: "{{ item }}"
         groups: source_primary
       when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['source_cluster'] }}"
+      loop: "{{ groups['source_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: '[Prepare] Add target cluster host to group "primary" (in-memory inventory)'
@@ -142,7 +128,7 @@
         name: "{{ item }}"
         groups: primary
       when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['target_cluster'] }}"
+      loop: "{{ groups['target_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: '[Prepare] Add target cluster hosts to group "secondary" (in-memory inventory)'
@@ -150,7 +136,7 @@
         name: "{{ item }}"
         groups: secondary
       when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['target_cluster'] }}"
+      loop: "{{ groups['target_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: "Print source Patroni cluster info"
@@ -189,7 +175,7 @@
     - always
 
 - name: "(1/8) PRE-UPGRADE: Perform Pre-Checks"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -205,7 +191,7 @@
     - pre-checks
 
 - name: "(2/8) PRE-UPGRADE: Install new PostgreSQL packages"
-  hosts: target_cluster
+  hosts: "target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: root
@@ -222,7 +208,7 @@
     - packages
 
 - name: "(3/8) PRE-UPGRADE: Initialize new db, schema compatibility check, and pg_upgrade --check"
-  hosts: target_cluster
+  hosts: "target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -257,7 +243,7 @@
     - schema-compatibility-check
 
 - name: "(4/8) PRE-UPGRADE: Create a publication/slot and reach recovery_target_lsn"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -285,7 +271,7 @@
     - logical-replication
 
 - name: "(5/8) PRE-UPGRADE: Prepare the Patroni configuration"
-  hosts: target_cluster
+  hosts: "target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -300,7 +286,7 @@
     - update-config
 
 - name: "(6/8) UPGRADE: Upgrade PostgreSQL"
-  hosts: target_cluster
+  hosts: "target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -356,7 +342,7 @@
     - upgrade
 
 - name: "(7/8) POST-UPGRADE: Create a subscription for logical replication"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres
@@ -371,7 +357,7 @@
     - logical-replication
 
 - name: "(8/8) POST-UPGRADE: Analyze a PostgreSQL database (update optimizer statistics) and Post-Upgrade tasks"
-  hosts: target_cluster
+  hosts: "target_cluster:&logical_selected"
   gather_facts: false
   become: true
   become_user: postgres

@@ -1,0 +1,80 @@
+---
+- name: Require the complete set of active PgDog routers
+  ansible.builtin.assert:
+    that: groups.get('pgdog_routers', []) | length > 0
+    fail_msg: Put all PgDog instances serving client traffic in the pgdog_routers inventory group.
+  run_once: true # noqa run-once
+
+- name: Resolve PgDog admin addresses
+  ansible.builtin.set_fact:
+    pgdog_cutover_servers: >-
+      {% set servers = [] -%}
+      {% for router in groups.get('pgdog_routers', []) -%}
+      {% set _ = servers.append(hostvars[router].bind_address | default(hostvars[router].ansible_host | default(router))) -%}
+      {% endfor -%}
+      {{ servers }}
+  run_once: true # noqa run-once
+
+- name: Check that each PgDog router has its own admin address
+  ansible.builtin.assert:
+    that: pgdog_cutover_servers | unique | length == pgdog_cutover_servers | length
+    fail_msg: Configure a distinct admin address for every host in pgdog_routers.
+  run_once: true # noqa run-once
+
+- name: Build routes for the selected shard pairs
+  ansible.builtin.set_fact:
+    pgdog_cutover_shards: "{{ pgdog_cutover_shards | default({}) | combine({(item | string): endpoints}) }}"
+  vars:
+    endpoints: >-
+      {% set result = {'source': [], 'target': []} -%}
+      {% for side, hosts in [('source', logical_shards.source[item]), ('target', logical_shards.target[item])] -%}
+      {% for host in hosts -%}
+      {% set _ = result[side].append([hostvars[host].patroni_bind_address | default(hostvars[host].bind_address, true),
+                                      hostvars[host].postgresql_port | default(postgresql_port) | int]) -%}
+      {% endfor -%}
+      {% endfor -%}
+      {{ {'source': result.target, 'target': result.source} if logical_switchover_rollback | default(false) else result }}
+  loop: "{{ logical_shards.selected_ids | default([]) }}"
+  run_once: true # noqa run-once
+
+- name: Read current PgDog configurations
+  ansible.builtin.slurp:
+    src: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml"
+  delegate_to: "{{ item }}"
+  loop: "{{ groups.get('pgdog_routers', []) }}"
+  register: pgdog_current_config
+  run_once: true # noqa run-once
+  no_log: true
+
+- name: Build and check new routes for each router
+  ansible.builtin.set_fact:
+    pgdog_cutover_configs: "{{ pgdog_cutover_configs | default({}) | combine({item.item: candidate}) }}"
+  vars:
+    candidate: "{{ item.content | b64decode | vitabaks.autobase.pgdog_switch_shards(pgdog_cutover_shards) }}"
+  loop: "{{ pgdog_current_config.results | default([]) }}"
+  run_once: true # noqa run-once
+  no_log: true
+
+- name: Check that PgDog routers agree on the active routes and admin settings
+  ansible.builtin.assert:
+    that:
+      - pgdog_cutover_configs.values() | map(attribute='admin.user') | unique(case_sensitive=true) | length == 1
+      - pgdog_cutover_configs.values() | map(attribute='admin.password') | unique(case_sensitive=true) | length == 1
+      - pgdog_cutover_configs.values() | map(attribute='port') | unique | length == 1
+      - pgdog_cutover_configs.values() | map(attribute='routes') | unique | length == 1
+    fail_msg: The PgDog routers must agree on the active routes and share admin credentials and port.
+  run_once: true # noqa run-once
+
+- name: Validate the new PgDog configurations before holding traffic
+  ansible.builtin.copy:
+    content: "{{ pgdog_cutover_configs[item].config }}"
+    dest: "{{ router_config_dir }}/pgdog.toml.pending"
+    mode: "0640"
+    validate: "/usr/local/bin/pgdog --config %s --users {{ router_config_dir }}/users.toml configcheck"
+  vars:
+    router_config_dir: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}"
+  delegate_to: "{{ item }}"
+  loop: "{{ groups.get('pgdog_routers', []) }}"
+  run_once: true # noqa run-once
+  no_log: true
+  diff: false

@@ -1,15 +1,14 @@
 ---
+- name: Resolve logical shard pairs
+  ansible.builtin.import_playbook: pg_logical_topology.yml
+
 - name: "vitabaks.autobase.pg_logical_switchover | Switchover to the target cluster (blue-green deployment)"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: true
   become: true
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
-    - name: Validate the topology for logical migration
-      ansible.builtin.import_tasks: tasks/check_logical_topology.yml
-      tags: always
-
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -67,34 +66,21 @@
       when: patroni_leader_result.status != 200
 
     # Stop, if no healthy Patroni leader node
-    - name: The Patroni cluster is unhealthy
-      ansible.builtin.fail:
-        msg: >-
-          No healthy leader node detected in {{ cluster_group }}.
-          Please ensure the cluster is up and nodes respond on REST API port ({{ patroni_restapi_port | default('8008') }}).
-      vars:
-        cluster_group: "{{ 'source_cluster' if inventory_hostname == (groups['source_cluster'] | first) else 'target_cluster' }}"
-        cluster_hosts: "{{ groups[cluster_group] }}"
-        healthy_leaders: >-
-          {{
-            cluster_hosts
-            | map('extract', hostvars)
-            | selectattr('patroni_leader_result.status', 'defined')
-            | selectattr('patroni_leader_result.status', 'equalto', 200)
-            | list
-            | length
-          }}
-      when:
-        - inventory_hostname == (groups['source_cluster'] | first) or
-          inventory_hostname == (groups['target_cluster'] | first)
-        - healthy_leaders == 0
+    - name: Require one healthy Patroni leader on each side of the shard pair
+      ansible.builtin.assert:
+        that: >-
+          patroni_shard_hosts | map('extract', hostvars)
+          | selectattr('patroni_leader_result.status', 'defined')
+          | selectattr('patroni_leader_result.status', 'equalto', 200) | list | length == 1
+        fail_msg: "Expected one healthy leader in the Patroni cluster containing {{ inventory_hostname }}."
+      when: inventory_hostname == patroni_shard_hosts[0]
 
     - name: '[Prepare] Add source cluster host to group "source_primary" (in-memory inventory)'
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: source_primary
       when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['source_cluster'] }}"
+      loop: "{{ groups['source_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: '[Prepare] Add source cluster host to group "source_secondary" (in-memory inventory)'
@@ -102,7 +88,7 @@
         name: "{{ item }}"
         groups: source_secondary
       when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['source_cluster'] }}"
+      loop: "{{ groups['source_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: '[Prepare] Add target cluster host to group "primary" (in-memory inventory)'
@@ -110,7 +96,7 @@
         name: "{{ item }}"
         groups: primary
       when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['target_cluster'] }}"
+      loop: "{{ groups['target_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: '[Prepare] Add target cluster hosts to group "secondary" (in-memory inventory)'
@@ -118,7 +104,7 @@
         name: "{{ item }}"
         groups: secondary
       when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['target_cluster'] }}"
+      loop: "{{ groups['target_cluster'] | select('in', ansible_play_hosts_all) }}"
       changed_when: false
 
     - name: "Print source Patroni cluster info"
@@ -170,6 +156,7 @@
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: sequences
+      when: not logical_shards.explicit
 
     - name: Wait for a window with low replication lag
       ansible.builtin.include_role:
@@ -177,6 +164,20 @@
         tasks_from: replication_slot_lag
       vars:
         max_replication_lag_bytes: "{{ pg_switchover_max_replication_lag_bytes }}"
+
+    - name: Prepare PgDog routes for switchover
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_prepare
+      when: logical_shards.explicit
+
+    - name: Pause and drain all PgDog routers
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_maintenance
+      vars:
+        pgdog_cutover_state: enabled
+      when: logical_shards.explicit
 
     - name: Enable read-only mode on the source cluster
       ansible.builtin.include_role:
@@ -191,9 +192,16 @@
         name: vitabaks.autobase.upgrade
         tasks_from: replication_slot_lag
       vars:
-        max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool else 0 }}"
-        read_only_mode_enabled: true
+        max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool and not logical_shards.explicit else 0 }}"
+        read_only_mode_enabled: "{{ not logical_shards.explicit }}"
+        logical_capture_cutover_lsn: "{{ logical_shards.explicit }}"
       when: inventory_hostname in groups['source_primary']
+
+    - name: Synchronize sequences after the source shards have caught up
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: sequences
+      when: logical_shards.explicit
 
     - name: Delete the previous subscription
       ansible.builtin.include_role:
@@ -235,10 +243,16 @@
         reverse_replication: true
       when: pg_reverse_logical_replication | default(true) | bool
 
-    # info
+    - name: Publish the target routes and resume PgDog traffic
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_apply
+      when: logical_shards.explicit
+
     - name: Switchover completed
       ansible.builtin.debug:
         msg:
           - "Switchover completed!"
-          - "Final step: switch application services to the target cluster."
+          - "{{ 'PgDog now routes the selected shards to the target cluster.' if logical_shards.explicit
+                 else 'Final step: switch application services to the target cluster.' }}"
       when: inventory_hostname in groups['primary']

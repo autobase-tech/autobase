@@ -94,6 +94,7 @@
   when:
     - pgdog_install | bool
     - pgdog_pool_pause | bool
+    - not logical_shards.explicit | default(false)
 
 # Stop PostgreSQL (if replication lag is 0 bytes)
 - name: Stop PostgreSQL on the leader

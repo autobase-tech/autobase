@@ -19,9 +19,17 @@ cluster_name: "{{ patroni_cluster_name | default('postgres-cluster') }}"
 # An unsharded cluster uses cluster_name as its scope.
 patroni_scope: "{{ cluster_name ~ ('-shard' ~ shard_id if shard_id is defined else '') }}"
 
+# Members on the same side of a blue-green pair.
+logical_shard_hosts: >-
+  {{ (logical_shards.source if inventory_hostname in groups['source_cluster'] else logical_shards.target)[shard_id]
+     if logical_shards.explicit else
+     groups['source_cluster'] if inventory_hostname in groups['source_cluster'] else groups['target_cluster'] }}
+
 # Members and roles of the current shard, or of the whole cluster without shard_id.
 # The bootstrap host comes from inventory. Primary and replica lists use discovered Patroni roles.
-patroni_shard_hosts: "{{ autobase_shards.members[shard_id] if shard_id is defined else groups.get('postgres_cluster', []) }}"
+patroni_shard_hosts: >-
+  {{ logical_shard_hosts if logical_shards is defined else
+     autobase_shards.members[shard_id] if shard_id is defined else groups.get('postgres_cluster', []) }}
 patroni_bootstrap_host: "{{ autobase_shards.bootstrap[shard_id] if shard_id is defined else groups['master'][0] }}"
 patroni_shard_primaries: "{{ groups.get('primary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('primary', []) }}"
 patroni_shard_replicas: "{{ groups.get('secondary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('secondary', []) }}"

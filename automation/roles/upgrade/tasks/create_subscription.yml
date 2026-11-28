@@ -48,7 +48,7 @@
     subscriber_group: "{{ 'target_cluster' if not reverse_replication | default(false) | bool else 'source_cluster' }}"
     publisher_group: "{{ 'source_cluster' if not reverse_replication | default(false) | bool else 'target_cluster' }}"
     publisher_primary_group: "{{ 'source_primary' if not reverse_replication | default(false) | bool else 'primary' }}"
-    publisher_primary_host: "{{ (groups.get(publisher_primary_group, []) | first) | default('', true) }}"
+    publisher_primary_host: "{{ groups.get(publisher_primary_group, []) | select('in', logical_pair_hosts) | first }}"
     publisher_primary_host_addr: >-
       {{
         hostvars[publisher_primary_host].patroni_bind_address
@@ -114,7 +114,6 @@
         msg: "{{ pg_multiple_logical_slot_lag.stdout_lines }}"
       when: inventory_hostname in (groups.get(publisher_group, []) | default([], true))
   vars:
-    source_primary_host: "{{ (groups.get('source_primary', []) | first) | default('', true) }}"
     publication_name: "{{ pg_publication_name if not reverse_replication | default(false) | bool else pg_reverse_publication_name }}"
     subscription_name: "{{ pg_subscription_name if not reverse_replication | default(false) | bool else pg_reverse_subscription_name }}"
     subscription_slot_name: "{{ pg_subscription_slot_name if not reverse_replication | default(false) | bool else pg_reverse_subscription_slot_name }}"
@@ -122,7 +121,7 @@
     subscriber_group: "{{ 'target_cluster' if not reverse_replication | default(false) | bool else 'source_cluster' }}"
     publisher_group: "{{ 'source_cluster' if not reverse_replication | default(false) | bool else 'target_cluster' }}"
     publisher_primary_group: "{{ 'source_primary' if not reverse_replication | default(false) | bool else 'primary' }}"
-    publisher_primary_host: "{{ (groups.get(publisher_primary_group, []) | first) | default('', true) }}"
+    publisher_primary_host: "{{ groups.get(publisher_primary_group, []) | select('in', logical_pair_hosts) | first }}"
     publisher_primary_host_addr: >-
       {{
         hostvars[publisher_primary_host].patroni_bind_address

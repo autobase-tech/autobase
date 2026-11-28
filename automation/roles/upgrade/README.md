@@ -110,6 +110,78 @@ The rollback operation is performed by starting the Patroni cluster with the old
 
 ### Blue-green upgrade method
 
+#### Sharded clusters with PgDog
+
+Give blue and green distinct Patroni scopes and keep the same shard IDs on both sides. Deploy each green shard
+as a physical standby of its matching blue shard on the old PostgreSQL version, using
+`patroni_standby_cluster.host` for that shard. Each source and target pair must have matching PostgreSQL
+credentials for logical replication. The existing PgDog routers must be able to connect to both sides, including
+through their configured PostgreSQL TLS trust. Keep applications on the existing PgDog endpoint and stop direct
+writers before switchover.
+
+Use a separate upgrade inventory. Put every blue node in `source_cluster`, every green node in
+`target_cluster`, and every PgDog instance serving the application in `pgdog_routers`. A router can also be a
+member of `source_cluster`. Use numeric addresses for `ansible_host` or `bind_address` on the routers. The routers
+must share the PgDog admin credentials and port. Use PgDog 0.1.58 or later for synchronous configuration reload.
+
+```yaml
+all:
+  vars:
+    pg_old_version: 17
+    pg_new_version: 18
+    pgdog_install: true
+  children:
+    source_cluster:
+      vars:
+        cluster_name: orders-blue
+      hosts:
+        orders-blue-shard0-pg01: {ansible_host: 10.128.0.10, shard_id: 0}
+        orders-blue-shard1-pg01: {ansible_host: 10.128.0.11, shard_id: 1}
+    target_cluster:
+      vars:
+        cluster_name: orders-green
+      hosts:
+        orders-green-shard0-pg01: {ansible_host: 10.128.0.20, shard_id: 0}
+        orders-green-shard1-pg01: {ansible_host: 10.128.0.21, shard_id: 1}
+    pgdog_routers:
+      hosts:
+        orders-blue-shard0-pg01:
+        orders-blue-shard1-pg01:
+```
+
+The example shows one node per shard. Include each shard's replicas and every serving router in a real deployment.
+
+**One pass.** Run `pg_logical_upgrade` with the complete inventory to prepare all pairs while blue serves traffic.
+Then run `pg_logical_switchover` with the same inventory. PgDog pauses once, the playbook waits for each selected
+green shard to catch up, and all routers load the new routes before traffic resumes.
+
+```bash
+ansible-playbook -i upgrade.yml vitabaks.autobase.pg_logical_upgrade
+ansible-playbook -i upgrade.yml vitabaks.autobase.pg_logical_switchover
+```
+
+**One shard at a time.** Prepare or switch a specific pair with `-e target_shard=N`. Each switchover pauses
+**traffic to all shards** on all PgDog instances, even when only one shard changes routes. Switching N shards
+individually therefore requires N pauses. You can prepare shards one at a time and run a single switchover for all
+of them when they are ready. Keep the complete inventory for every run and use `target_shard` for selection.
+
+```bash
+ansible-playbook -i upgrade.yml vitabaks.autobase.pg_logical_upgrade -e target_shard=1
+ansible-playbook -i upgrade.yml vitabaks.autobase.pg_logical_switchover -e target_shard=1
+```
+
+Run `pg_logical_switchover_rollback` with the same inventory and shard selection if reverse logical replication is
+active. Rollback pauses the same routers and waits for blue to catch up. After the rollback window, use
+`pg_logical_replication_stop` to clean up replication for the selected pairs. Keep the original PgDog instances
+available until traffic has been moved to their replacements.
+
+If a task fails after PgDog has paused, verify replication and the active configuration on every router before
+resuming traffic. The cutover keeps the previous `pgdog.toml` as an Ansible backup on each router. Before running
+other Autobase playbooks that publish PgDog configuration, update their inventory to reflect the current backend
+locations.
+
+#### Unsharded clusters
+
 Use `pg_logical_upgrade` playbook, example:
 
 ##### 1. Deploy the target (standby cluster)

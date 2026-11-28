@@ -103,7 +103,7 @@ pgdog_pool_pause: true # Requires all PgDog hosts. Set false when draining clien
 # Whether a connection pooler keeps the client connections while PostgreSQL is stopped.
 connection_pooler_pause: >-
   {{ (pgbouncer_install | bool and pgbouncer_pool_pause | bool)
-     or (pgdog_install | bool and pgdog_pool_pause | bool) }}
+     or (pgdog_install | bool and pgdog_pool_pause | bool and not logical_shards.explicit | default(false)) }}
 
 # if 'pgbackrest_install' is 'true'
 pgbackrest_stanza_upgrade: true # perform the "stanza-upgrade" command after the upgrade.
@@ -142,3 +142,8 @@ pg_reverse_subscription_slot_name: "reverse_{{ pg_subscription_slot_name }}"
 
 # Sequences
 pg_sequences_increase_value: 1000000 # add +N to the current value of the sequences (received from the old cluster) in the new cluster.
+
+# Select the publisher and subscriber leaders from this shard's pair.
+logical_pair_hosts: "{{ logical_shards.members[shard_id] if logical_shards.explicit else logical_shards.selected }}"
+logical_source_primary: "{{ groups.get('source_primary', []) | select('in', logical_pair_hosts) | first }}"
+logical_target_primary: "{{ groups.get('primary', []) | select('in', logical_pair_hosts) | first }}"

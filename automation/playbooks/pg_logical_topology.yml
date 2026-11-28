@@ -1,0 +1,32 @@
+---
+- name: Resolve the source and target shard pairs
+  hosts: source_cluster:target_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Read source and target topology from inventory
+      ansible.builtin.set_fact:
+        logical_shards: "{{ groups | vitabaks.autobase.logical_shard_topology(hostvars, target_shard | default('all')) }}"
+      run_once: true # noqa run-once
+
+    - name: Require all members of each selected shard pair
+      ansible.builtin.assert:
+        that: logical_shards.selected | difference(ansible_play_hosts_all) | length == 0
+        fail_msg: Include all members of the selected source and target shards. Use target_shard to select a shard.
+      run_once: true # noqa run-once
+      when: logical_shards.explicit
+
+    - name: Group selected source and target nodes
+      ansible.builtin.group_by:
+        key: logical_selected
+      when: inventory_hostname in logical_shards.selected
+      changed_when: false
+
+    - name: Require replication of every database on the selected shard pairs
+      ansible.builtin.assert:
+        that: pg_replication_database | default('all') == 'all'
+        fail_msg: Set pg_replication_database=all. PgDog switches all database routes for each selected shard.
+      when:
+        - logical_shards.explicit
+        - inventory_hostname in logical_shards.selected

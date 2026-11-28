@@ -24,7 +24,7 @@
       environment:
         PGPASSFILE: "{{ hostvars[delegate_host]._postgresql_cli_passfile_path }}"
   vars:
-    source_primary_host: "{{ (groups.get('source_primary', []) | first) | default('') }}"
+    source_primary_host: "{{ logical_source_primary }}"
     delegate_host: "{{ (source_primary_host | length > 0) | ternary(source_primary_host, inventory_hostname) }}" # to avoid error with empty host
     psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   when:

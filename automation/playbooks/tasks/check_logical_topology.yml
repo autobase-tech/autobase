@@ -1,8 +1,0 @@
----
-- name: Require one unsharded Patroni cluster on each side
-  run_once: true # noqa run-once
-  ansible.builtin.assert:
-    that: >-
-      (groups.get('source_cluster', []) + groups.get('target_cluster', []))
-      | map('extract', hostvars) | selectattr('shard_id', 'defined') | list | length == 0
-    fail_msg: Logical upgrade and switchover require unsharded source and target inventories. Migrate sharded data separately.

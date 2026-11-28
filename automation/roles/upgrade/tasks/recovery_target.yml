@@ -11,7 +11,7 @@
     - regexp: ^recovery_target =
       line: '#recovery_target = '''''
     - regexp: ^recovery_target_lsn =
-      line: "recovery_target_lsn = '{{ hostvars[groups['source_primary'][0]]['target_lsn'] }}'"
+      line: "recovery_target_lsn = '{{ hostvars[logical_source_primary]['target_lsn'] }}'"
     - regexp: ^recovery_target_name =
       line: '#recovery_target_name = '''''
     - regexp: ^recovery_target_time =
@@ -83,7 +83,7 @@
   args:
     executable: /bin/bash
   vars:
-    target_lsn: "{{ hostvars[groups['source_primary'][0]]['target_lsn'] }}"
+    target_lsn: "{{ hostvars[logical_source_primary]['target_lsn'] }}"
   register: pg_log_result
   changed_when: false
   ignore_errors: true
@@ -92,7 +92,7 @@
 # Stop, if target LSN not reached
 - name: "Result of checking the PostgreSQL log - fail"
   ansible.builtin.fail:
-    msg: "Recovery target (LSN \"{{ hostvars[groups['source_primary'][0]]['target_lsn'] }}\") has not been reached"
+    msg: "Recovery target (LSN \"{{ hostvars[logical_source_primary]['target_lsn'] }}\") has not been reached"
   when:
     - inventory_hostname in groups['primary']
     - pg_log_result.stdout | length < 1

@@ -1,15 +1,14 @@
 ---
+- name: Resolve logical shard pairs
+  ansible.builtin.import_playbook: pg_logical_topology.yml
+
 - name: "vitabaks.autobase.pg_logical_replication_stop | Stop logical replication (clean up publications, subscriptions, and replication slots)"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: true
   become: true
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
-    - name: Validate the topology for logical migration
-      ansible.builtin.import_tasks: tasks/check_logical_topology.yml
-      tags: always
-
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -40,27 +39,14 @@
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
 
     # Stop, if no healthy Patroni leader node
-    - name: The Patroni cluster is unhealthy
-      ansible.builtin.fail:
-        msg: >-
-          No healthy leader node detected in {{ cluster_group }}.
-          Please ensure the cluster is up and nodes respond on REST API port ({{ patroni_restapi_port | default('8008') }}).
-      vars:
-        cluster_group: "{{ 'source_cluster' if inventory_hostname == (groups['source_cluster'] | first) else 'target_cluster' }}"
-        cluster_hosts: "{{ groups[cluster_group] }}"
-        healthy_leaders: >-
-          {{
-            cluster_hosts
-            | map('extract', hostvars)
-            | selectattr('patroni_leader_result.status', 'defined')
-            | selectattr('patroni_leader_result.status', 'equalto', 200)
-            | list
-            | length
-          }}
-      when:
-        - inventory_hostname == (groups['source_cluster'] | first) or
-          inventory_hostname == (groups['target_cluster'] | first)
-        - healthy_leaders == 0
+    - name: Require one healthy Patroni leader on each side of the shard pair
+      ansible.builtin.assert:
+        that: >-
+          patroni_shard_hosts | map('extract', hostvars)
+          | selectattr('patroni_leader_result.status', 'defined')
+          | selectattr('patroni_leader_result.status', 'equalto', 200) | list | length == 1
+        fail_msg: "Expected one healthy leader in the Patroni cluster containing {{ inventory_hostname }}."
+      when: inventory_hostname == patroni_shard_hosts[0]
 
     - name: "[Prepare] Set variable: patroni_cluster_leader: true"
       ansible.builtin.set_fact:
