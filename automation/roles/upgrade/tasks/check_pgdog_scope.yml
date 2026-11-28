@@ -1,0 +1,12 @@
+---
+- name: Require the complete logical cluster for automatic PgDog maintenance
+  ansible.builtin.assert:
+    that:
+      - target_shard | default('all') == 'all'
+      - groups['postgres_cluster'] | difference(ansible_play_hosts) | length == 0
+    fail_msg: >-
+      Automatic PgDog maintenance requires all PostgreSQL nodes and target_shard=all.
+      For an operation on selected shards, stop and drain client traffic separately and set pgdog_pool_pause=false.
+  when:
+    - pgdog_install | bool
+    - pgdog_pool_pause | bool

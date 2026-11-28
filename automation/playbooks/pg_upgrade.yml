@@ -9,6 +9,11 @@
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
+    - name: Validate PgDog maintenance scope
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: check_pgdog_scope
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -67,6 +72,14 @@
       when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 503
       loop: "{{ autobase_shards.selected }}"
       changed_when: false
+
+    - name: Require every PgDog host to be ready for the upgrade
+      run_once: true # noqa run-once
+      ansible.builtin.assert:
+        that:
+          - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
+        fail_msg: Every PgDog host must have a responding Patroni API before automatic maintenance.
+      when: pgdog_install | bool and pgdog_pool_pause | bool
 
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
