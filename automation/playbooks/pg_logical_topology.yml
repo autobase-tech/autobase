@@ -5,6 +5,11 @@
   any_errors_fatal: true
   tags: always
   tasks:
+    - name: Validate the PostgreSQL version
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: postgresql_version
+
     - name: Read source and target topology from inventory
       ansible.builtin.set_fact:
         logical_shards: "{{ groups | vitabaks.autobase.logical_shard_topology(hostvars, target_shard | default('all')) }}"

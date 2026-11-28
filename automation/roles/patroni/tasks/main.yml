@@ -721,9 +721,7 @@
             {{ postgresql_bin_dir }}/pg_ctl start -D {{ postgresql_data_dir }} -w -t {{ pg_ctl_timeout | default(3600) }}
             -o '--config-file={{ postgresql_conf_dir }}/postgresql.conf'
             -o '-c hot_standby=off'
-            {% if postgresql_version | int >= 12 %}
             -o '-c restore_command="pgbackrest --stanza={{ pgbackrest_stanza }} archive-get %f %p"'
-            {% endif %}
             {% if disable_archive_command | bool %}
             -o '-c archive_command=/bin/true'
             {% endif %}
@@ -1086,7 +1084,7 @@
   when: "'replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica']"
   tags: patroni, patroni_start_replica, point_in_time_recovery
 
-# create symlink pg_xlog/pg_wal to custom WAL dir
+# create symlink pg_wal to custom WAL dir
 - ansible.builtin.import_tasks: custom_wal_dir.yml
   when: postgresql_wal_dir is defined and postgresql_wal_dir | length > 0
   tags: patroni, custom_wal_dir, point_in_time_recovery

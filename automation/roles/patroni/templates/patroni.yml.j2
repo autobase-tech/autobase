@@ -214,7 +214,7 @@ postgresql:
       {{ parameter.option }}: {{ parameter.value }}
 {%   endif %}
 {% endfor %}
-#    rewind:  # Has no effect on postgres 10 and lower
+#    rewind:
 #      username: rewind_user
 #      password: rewind_password
   parameters:

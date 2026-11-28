@@ -15,29 +15,6 @@
   when: postgresql_index_maintenance_enabled | default(postgresql_index_maintenance.enabled | default(false)) | bool
   tags: pg_auto_reindexer, pg_auto_reindexer_install
 
-# For PostgreSQL 11 and below, pg_repack is used for index maintenance
-- name: Install pg_repack package
-  ansible.builtin.package:
-    name: "{{ pg_repack_package }}"
-    state: present
-  vars:
-    pg_repack_package: >-
-      {% if ansible_os_family == 'Debian' %}
-      postgresql-{{ postgresql_version }}-repack
-      {% else %}
-      pg_repack_{{ postgresql_version }}
-      {% endif %}
-  register: package_status
-  until: package_status is success
-  delay: 5
-  retries: 3
-  environment: "{{ proxy_env | default({}) }}"
-  when:
-    - installation_method == "packages"
-    - postgresql_version | int <= 11
-    - postgresql_index_maintenance_enabled | default(postgresql_index_maintenance.enabled | default(false)) | bool
-  tags: pg_auto_reindexer, pg_auto_reindexer_install
-
 - name: Configure pg_auto_reindexer cron jobs
   ansible.builtin.include_role:
     name: vitabaks.autobase.cron

@@ -5,14 +5,9 @@
   when: ansible_facts.packages is not defined
   check_mode: false
 
-# Determine base pg_wal_dir name
-- name: Roles.patroni.custom_wal_dir | Set pg_wal_dir based on postgresql_version
-  ansible.builtin.set_fact:
-    pg_wal_dir: "{{ 'pg_wal' if postgresql_version | int >= 10 else 'pg_xlog' }}"
-
-- name: "Make sure {{ postgresql_data_dir | default('') }}/{{ pg_wal_dir | default('') }} is symlink"
+- name: "Make sure {{ postgresql_data_dir | default('') }}/pg_wal is symlink"
   ansible.builtin.stat:
-    path: "{{ postgresql_data_dir }}/{{ pg_wal_dir }}"
+    path: "{{ postgresql_data_dir }}/pg_wal"
   register: sym
 
 # Synchronize WAL`s (if wal dir is not symlink)
@@ -76,23 +71,23 @@
       retries: 100
       delay: 6
 
-    - name: "Synchronize {{ postgresql_data_dir | default('') }}/{{ pg_wal_dir | default('') }} to {{ postgresql_wal_dir | default('') }}"
+    - name: "Synchronize {{ postgresql_data_dir | default('') }}/pg_wal to {{ postgresql_wal_dir | default('') }}"
       become: true
       become_user: postgres
       ansible.posix.synchronize:
-        src: "{{ postgresql_data_dir }}/{{ pg_wal_dir }}/"
+        src: "{{ postgresql_data_dir }}/pg_wal/"
         dest: "{{ postgresql_wal_dir }}/"
       delegate_to: "{{ inventory_hostname }}"
 
-    - name: "Rename {{ pg_wal_dir | default('') }} to {{ pg_wal_dir | default('') }}_old"
-      ansible.builtin.command: mv {{ postgresql_data_dir }}/{{ pg_wal_dir }} {{ postgresql_data_dir }}/{{ pg_wal_dir }}_old
+    - name: "Rename pg_wal to pg_wal_old"
+      ansible.builtin.command: mv {{ postgresql_data_dir }}/pg_wal {{ postgresql_data_dir }}/pg_wal_old
 
-    - name: "Create symlink {{ postgresql_data_dir | default('') }}/{{ pg_wal_dir | default('') }} -> {{ postgresql_wal_dir | default('') }}"
+    - name: "Create symlink {{ postgresql_data_dir | default('') }}/pg_wal -> {{ postgresql_wal_dir | default('') }}"
       become: true
       become_user: postgres
       ansible.builtin.file:
         src: "{{ postgresql_wal_dir }}"
-        dest: "{{ postgresql_data_dir }}/{{ pg_wal_dir }}"
+        dest: "{{ postgresql_data_dir }}/pg_wal"
         state: link
 
     - name: Start patroni service on the Leader
@@ -159,8 +154,8 @@
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
       when: "'replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica'] and not ansible_check_mode"
 
-    - name: "Remove {{ pg_wal_dir | default('') }}_old directory"
+    - name: "Remove pg_wal_old directory"
       ansible.builtin.file:
-        path: "{{ postgresql_data_dir }}/{{ pg_wal_dir }}_old"
+        path: "{{ postgresql_data_dir }}/pg_wal_old"
         state: absent
   when: sym.stat.exists and not sym.stat.islnk | bool

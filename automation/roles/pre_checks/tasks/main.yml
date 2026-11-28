@@ -15,6 +15,10 @@
     msg: "{{ ansible_distribution_version }} of {{ ansible_distribution }} is not supported"
   when: ansible_distribution_version is version(os_minimum_versions[ansible_distribution], '<')
 
+- name: Validate the PostgreSQL version
+  ansible.builtin.import_tasks: postgresql_version.yml
+  when: inventory_hostname in groups.get('postgres_cluster', [])
+
 - name: Perform pre-checks for system
   ansible.builtin.import_tasks: system.yml
   when: inventory_hostname in groups['postgres_cluster']

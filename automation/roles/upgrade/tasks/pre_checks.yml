@@ -1,14 +1,4 @@
 ---
-# Stop, if pg_old_version, pg_new_version are not defined
-- name: "[Pre-Check] Make sure that the required variables are specified"
-  run_once: true
-  ansible.builtin.debug:
-    msg:
-      - "One or more required variables have empty values."
-      - "Please specify a value for the variables: pg_old_version, pg_new_version"
-  failed_when: pg_old_version | string | length < 1 or pg_new_version | string | length < 1
-  when: pg_old_version | string | length < 1 or pg_new_version | string | length < 1
-
 # Stop, if the directories of the old and new versions are the same
 - name: "[Pre-Check] Make sure that the old and new data and config directories do not match"
   run_once: true
@@ -91,47 +81,26 @@
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
     - inventory_hostname in groups['primary']
-    - pg_old_version | string is version('10', '>=')
-
-# for compatibility with Postgres 9.x
-- name: "[Pre-Check] Check the current version of PostgreSQL"
-  ansible.builtin.command: >
-    {{ psql_command }} -tAXc "select substring(setting from '^[0-9]+\.[0-9]+') from pg_settings where name = 'server_version'"
-  register: pg_current_version_9x
-  changed_when: false
-  vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
-  environment:
-    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  when:
-    - inventory_hostname in groups['primary']
-    - pg_old_version | string is version('10', '<')
-
-- name: "Set variable: current_pg_version"
-  ansible.builtin.set_fact:
-    current_pg_version: "{{ pg_current_version.stdout if pg_old_version | string is version('10', '>=') else pg_current_version_9x.stdout }}"
-  when:
-    - inventory_hostname in groups['primary']
 
 # Stop, if the current version does not match pg_old_version
 - name: "Pre-Check error. An incorrect version of PostgreSQL may have been specified"
   ansible.builtin.fail:
     msg:
-      - "The current version of PostgreSQL is {{ current_pg_version }}"
+      - "The current version of PostgreSQL is {{ pg_current_version.stdout }}"
       - "Make sure that you have specified the correct version in the pg_old_version variable."
   when:
     - inventory_hostname in groups['primary']
-    - current_pg_version is not version (pg_old_version, '==')
+    - pg_current_version.stdout | int != pg_old_version | int
 
 # Stop, if the current version greater than or equal to pg_new_version
 - name: "Pre-Check error. An incorrect target version of PostgreSQL may have been specified"
   ansible.builtin.fail:
     msg:
-      - "The current version of PostgreSQL is {{ current_pg_version }}, no upgrade is needed."
+      - "The current version of PostgreSQL is {{ pg_current_version.stdout }}, no upgrade is needed."
       - "Or, make sure that you have specified the correct version in the pg_new_version variable."
   when:
     - inventory_hostname in groups['primary']
-    - current_pg_version is version (pg_new_version, '>=')
+    - pg_current_version.stdout | int >= pg_new_version | int
 
 # This check is necessary to avoid the risk of deleting the current data directory
 # the current directory must not be equal to the path specified in the pg_new_datadir variable
@@ -344,7 +313,6 @@
   when:
     - inventory_hostname in groups['primary']
     - patroni_shard_replicas | length > 0
-    - pg_old_version | string is version('10', '>=')
 
 # Stop, if replication lag is high
 - name: "Pre-Check error. High replication lag"
@@ -355,38 +323,6 @@
   when:
     - pg_lag_bytes.stdout is defined
     - pg_lag_bytes.stdout|int >= max_replication_lag_bytes|int
-
-# for compatibility with Postgres 9.x
-- name: "[Pre-Check] Make sure there is no high replication lag (more than {{ max_replication_lag_bytes | default(0) | int | human_readable }})"
-  ansible.builtin.command: >-
-    {{ psql_command }} -tAXc "
-      select pg_xlog_location_diff(pg_current_xlog_location(),replay_location) as pg_lag_bytes
-      from pg_stat_replication
-      order by pg_lag_bytes desc limit 1"
-  register: pg_lag_bytes_9x
-  changed_when: false
-  failed_when: false
-  until: pg_lag_bytes_9x.stdout|int < max_replication_lag_bytes|int
-  retries: 30 # 1 minute
-  delay: 5
-  vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
-  environment:
-    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  when:
-    - inventory_hostname in groups['primary']
-    - patroni_shard_replicas | length > 0
-    - pg_old_version | string is version('10', '<')
-
-# Stop, if replication lag is high (for 9x)
-- name: "Pre-Check error. High replication lag"
-  ansible.builtin.fail:
-    msg:
-      - "High replication lag ({{ pg_lag_bytes_9x.stdout | int | human_readable }}) on the Patroni cluster"
-      - "Please try again later."
-  when:
-    - pg_lag_bytes_9x.stdout is defined
-    - pg_lag_bytes_9x.stdout|int >= max_replication_lag_bytes|int
 
 - name: "[Pre-Check] Make sure there are no long-running transactions (more than {{ max_transaction_sec | default('') }} seconds)"
   ansible.builtin.command: >-
@@ -408,9 +344,7 @@
     psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  when:
-    - pg_old_version | string is version('10', '>=')
-    - inventory_hostname not in groups.get('source_cluster', [])
+  when: inventory_hostname not in groups.get('source_cluster', [])
 
 # Stop, if long-running transactions detected
 - block:
@@ -425,43 +359,6 @@
   when:
     - pg_long_transactions.stdout is defined
     - pg_long_transactions.stdout | length > 0
-
-# for compatibility with Postgres 9.x
-- name: "[Pre-Check] Make sure there are no long-running transactions (more than {{ max_transaction_sec | default('') }} seconds)"
-  ansible.builtin.command: >-
-    {{ psql_command }} -tAXc "
-      select pid, usename, client_addr, clock_timestamp() - xact_start as xact_age,
-      state, left(regexp_replace(query, E'[ \\t\\n\\r]+', ' ', 'g'),100) as query
-      from pg_stat_activity
-      where clock_timestamp() - xact_start > '{{ max_transaction_sec }} seconds'::interval
-      order by xact_age desc limit 10"
-  register: pg_long_transactions_9x
-  changed_when: false
-  failed_when: false
-  until: pg_long_transactions_9x.stdout | length < 1
-  retries: 30 # 1 minute
-  delay: 2
-  vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
-  environment:
-    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  when:
-    - pg_old_version | string is version('10', '<')
-    - inventory_hostname not in groups.get('source_cluster', [])
-
-# Stop, if long-running transactions detected (for 9x)
-- block:
-    - name: "Print long-running (>{{ max_transaction_sec | default('') }}s) transactions"
-      ansible.builtin.debug:
-        msg: "{{ pg_long_transactions_9x.stdout_lines }}"
-
-    - name: "Pre-Check error. Long-running transactions detected"
-      ansible.builtin.fail:
-        msg: long-running transactions detected (more than {{ max_transaction_sec }} seconds), please try again later.
-      run_once: true
-  when:
-    - pg_long_transactions_9x.stdout is defined
-    - pg_long_transactions_9x.stdout | length > 0
 
 # SSH Keys (required for upgrade replicas with rsync)
 - name: "[Pre-Check] Make sure that SSH key-based authentication is configured between cluster nodes"

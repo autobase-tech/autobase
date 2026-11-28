@@ -1,4 +1,10 @@
 ---
+- name: Validate the PostgreSQL version before provisioning
+  ansible.builtin.import_role:
+    name: vitabaks.autobase.pre_checks
+    tasks_from: postgresql_version
+  when: state == 'present'
+
 - name: Reject cluster_vip when using PgDog
   ansible.builtin.assert:
     that: cluster_vip == ''

@@ -165,7 +165,7 @@ consul_pgdog_services:
 # PostgreSQL parameters
 ############################################################
 
-postgresql_version: 18 # Postgres major version
+postgresql_version: 18 # PostgreSQL major version (12 or later).
 postgresql_version_minor: "latest" # Postgres minor version (e.g. '1' for 18.1, or 'latest' for newest). Applicable only on RedHat-based distros.
 # postgresql_connect_addr: "{{ ansible_hostname }}" # or 'ansible_fqdn'. Set in case you would like connections to be established by domain name, not IP.
 postgresql_listen_addr: "0.0.0.0" # Listen on all interfaces. Or use "{{ bind_address }},127.0.0.1" to listen on a specific IP address.

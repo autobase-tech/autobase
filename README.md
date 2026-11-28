@@ -70,7 +70,7 @@ Autobase supports the following Linux distributions and CPU architectures.
 
 ### PostgreSQL Versions
 
-Supported PostgreSQL major versions: 10, 11, 12, 13, 14, 15, 16, 17, 18.
+Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18.
 
 Available PostgreSQL versions depend on the operating system and package repositories.
 

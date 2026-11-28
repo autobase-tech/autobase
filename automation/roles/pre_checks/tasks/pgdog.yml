@@ -8,13 +8,6 @@
       - "Set 'pgbouncer_install: false' and 'with_haproxy_load_balancing: false' to use it."
   when: pgbouncer_install | bool or with_haproxy_load_balancing | bool
 
-- name: PgDog | Check the PostgreSQL version
-  ansible.builtin.fail:
-    msg: >-
-      PgDog {{ pgdog_version }} requires PostgreSQL 12 or newer for automatic role detection and replication lag monitoring.
-      Configured: {{ postgresql_version }}.
-  when: postgresql_version | int < 12
-
 - name: PgDog | Check the architecture
   ansible.builtin.fail:
     msg: "PgDog provides no binaries for {{ ansible_architecture }}. Supported: x86_64, aarch64."

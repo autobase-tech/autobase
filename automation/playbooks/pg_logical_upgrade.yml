@@ -9,6 +9,11 @@
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
+    - name: Validate upgrade versions
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: check_versions
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto

@@ -7,6 +7,12 @@
   roles:
     - vitabaks.autobase.common
   tasks:
+    - name: Validate the PostgreSQL version
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: postgresql_version
+      when: inventory_hostname in groups.get('postgres_cluster', [])
+
     - name: Validate the complete logical cluster topology
       ansible.builtin.set_fact:
         autobase_shards: "{{ groups | vitabaks.autobase.shard_topology(hostvars, target_shard | default('all')) }}"

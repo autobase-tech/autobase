@@ -38,9 +38,10 @@ flowchart LR
 
 ## Requirements
 
-Set `pg_old_version` and `pg_new_version` in the inventory or pass them as extra variables. Check that the paths
-for the two versions resolve to different directories. With `pg_upgrade --link`, the old and new data directories
-must be on the same file system. Take a backup before starting.
+Set `pg_old_version` and `pg_new_version` in the inventory or pass them as extra variables. Both must be
+PostgreSQL 12 or later for in-place and blue-green upgrades. Check that the paths for the two versions resolve
+to different directories. With `pg_upgrade --link`, the old and new data directories must be on the same file
+system. Take a backup before starting.
 
 For blue-green, prepare the target as a physical standby on the old PostgreSQL version with a distinct Patroni
 scope. Use matching PostgreSQL credentials in each pair, set `wal_level` to `logical` on both clusters, and allow
