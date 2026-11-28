@@ -6,6 +6,10 @@
   become_user: postgres
   any_errors_fatal: true
   pre_tasks:
+    - name: Validate the topology for logical migration
+      ansible.builtin.import_tasks: tasks/check_logical_topology.yml
+      tags: always
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
