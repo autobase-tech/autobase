@@ -199,6 +199,8 @@
   become_method: sudo
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  roles:
+    - vitabaks.autobase.common
   tasks:
     - name: "Switchover Patroni leader role"
       ansible.builtin.include_role:
