@@ -269,6 +269,8 @@
   become: true
   become_user: postgres
   any_errors_fatal: true
+  roles:
+    - vitabaks.autobase.common
   tasks:
     - name: Update extensions
       ansible.builtin.include_role:
@@ -278,64 +280,60 @@
         - update_extensions | default(true) | bool
         - target | default('postgres') != 'pgdog'
 
-    # finish (info)
-    - name: Check for any update failure
-      run_once: true # noqa run-once
-      ansible.builtin.set_fact:
-        any_update_failed: "{{ any_update_failed | default(false) or
-          hostvars[item].update_postgres_failed | default(false) or
-          hostvars[item].update_patroni_failed | default(false) or
-          hostvars[item].update_system_failed | default(false) }}"
-      loop: "{{ autobase_shards.selected }}"
+    - name: Report Patroni state and PostgreSQL version for each selected shard
+      when: inventory_hostname == (patroni_shard_hosts | select('in', ansible_play_hosts) | first)
+      block:
+        - name: Check for update failures in this shard
+          ansible.builtin.set_fact:
+            any_update_failed: "{{ any_update_failed | default(false) or
+              hostvars[item].update_postgres_failed | default(false) or
+              hostvars[item].update_patroni_failed | default(false) or
+              hostvars[item].update_system_failed | default(false) }}"
+          loop: "{{ patroni_shard_hosts }}"
 
-    - name: Check the Patroni cluster state
-      run_once: true # noqa run-once
-      become: true
-      become_user: postgres
-      ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
-      register: patronictl_result
-      changed_when: false
-      check_mode: false
-      environment:
-        PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
+        - name: Check the Patroni cluster state
+          become: true
+          become_user: postgres
+          ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
+          register: patronictl_result
+          changed_when: false
+          check_mode: false
+          environment:
+            PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
 
-    - name: Check the current PostgreSQL version
-      run_once: true # noqa run-once
-      ansible.builtin.command: >
-        psql -h 127.0.0.1
-        -p {{ postgresql_port | default(5432) }}
-        -U {{ patroni_superuser_username | default('postgres') }}
-        -d postgres
-        -tAXc "select current_setting('server_version')"
-      environment:
-        PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-      register: postgres_version
-      changed_when: false
-      check_mode: false
+        - name: Check the current PostgreSQL version
+          ansible.builtin.command: >
+            psql -h 127.0.0.1
+            -p {{ postgresql_port | default(5432) }}
+            -U {{ patroni_superuser_username | default('postgres') }}
+            -d postgres
+            -tAXc "select current_setting('server_version')"
+          environment:
+            PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+          register: postgres_version
+          changed_when: false
+          check_mode: false
 
-    - name: List the Patroni cluster members
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg: "{{ patronictl_result.stdout_lines }}"
-      when: patronictl_result.stdout_lines is defined
+        - name: List the Patroni cluster members
+          ansible.builtin.debug:
+            msg: "{{ patronictl_result.stdout_lines }}"
+          when: patronictl_result.stdout_lines is defined
 
-    # if there are no update errors
-    - name: Update completed
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg:
-          - "PostgreSQL Cluster update completed."
-          - "Current version: {{ postgres_version.stdout }}"
-      when: not any_update_failed
+        # if there are no update errors
+        - name: Update completed
+          ansible.builtin.debug:
+            msg:
+              - "PostgreSQL cluster '{{ patroni_scope }}' update completed."
+              - "Current version: {{ postgres_version.stdout }}"
+          when: not any_update_failed
 
-    # if there were errors during the update
-    - name: Update completed with error
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg:
-          - "Update of PostgreSQL Cluster completed with errors. Check the Ansible log."
-          - "Current version: {{ postgres_version.stdout }}"
-      when: any_update_failed
+        # if there were errors during the update
+        - name: Update completed with error
+          ansible.builtin.debug:
+            msg:
+              - "PostgreSQL cluster '{{ patroni_scope }}' update completed with errors. Check the Ansible log."
+              - "Current version: {{ postgres_version.stdout }}"
+          when: any_update_failed
   tags:
     - update
     - update-extensions
