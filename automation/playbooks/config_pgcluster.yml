@@ -35,6 +35,16 @@
         name: vitabaks.autobase.common
       tags: always
 
+    - name: Require all shards for TLS certificate rotation
+      ansible.builtin.assert:
+        that: target_shard | default('all') == 'all'
+        fail_msg: Use target_shard=all to rotate certificates shared by all PgDog instances.
+      when:
+        - autobase_shards.explicit
+        - tls_cert_generate | bool
+        - (tls_ca_regenerate | default(false) | bool) or (tls_cert_regenerate | default(false) | bool)
+      tags: always
+
     - name: "[Prepare] Set maintenance variable"
       ansible.builtin.set_fact:
         postgresql_cluster_maintenance: true
@@ -163,7 +173,10 @@
     - name: Use a certificate source on the selected shard
       ansible.builtin.set_fact:
         tls_source_host: "{{ patroni_bootstrap_host }}"
-      when: target_shard | default('all') != 'all' and tls_source_host is undefined
+      when:
+        - not autobase_shards.explicit
+        - target_shard | default('all') != 'all'
+        - tls_source_host is undefined
       tags: tls, tls_cert_generate, tls_cert_copy
 
     - block: # Ensure Postgres TLS certificates exist on all nodes
@@ -177,7 +190,9 @@
           ansible.builtin.import_role:
             name: vitabaks.autobase.tls_certificate
             tasks_from: copy
-      when: tls_cert_generate | default(true) | bool
+      when:
+        - tls_cert_generate | default(true) | bool
+        - not autobase_shards.explicit or target_shard | default('all') == 'all'
 
     - name: Build a firewall_ports_dynamic_var
       ansible.builtin.set_fact:
