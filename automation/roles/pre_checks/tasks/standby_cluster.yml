@@ -9,8 +9,8 @@
     source_cluster_hosts: >-
       {{
         (patroni_standby_cluster.host | default('') | string)
-        | regex_replace('\\s+', '')
         | split(',')
+        | map('trim')
         | reject('equalto', '')
         | list
       }}
@@ -48,7 +48,7 @@
     label: "{{ item.0.standby_source_group }} / {{ item.1 }}"
   vars:
     standby_hosts: >-
-      {{ groups.get('postgres_cluster', []) | intersect(ansible_play_hosts_all)
+      {{ groups.get('postgres_cluster', []) | intersect(ansible_play_hosts)
          | map('extract', hostvars) | selectattr('standby_source_group', 'defined') | list }}
   changed_when: false
   when:
