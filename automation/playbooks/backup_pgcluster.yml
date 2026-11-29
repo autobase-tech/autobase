@@ -82,7 +82,7 @@
   hosts: "backup_target:&autobase_{{ target_shard | default('all') }}"
   gather_facts: false
   become: true
-  become_user: postgres
+  become_user: "{{ pgbackrest_repo_user if backup_on_repo else 'postgres' }}"
   vars:
     backup_pgcluster_selected_tool: >-
       {{ 'pgbackrest' if pgbackrest_install | default(false) | bool
@@ -92,6 +92,10 @@
       {{ pgbackrest_incr_backup_command if backup_pgcluster_selected_tool == 'pgbackrest'
          else wal_g_backup_command | join('') if backup_pgcluster_selected_tool == 'wal-g'
          else '' }}
+    backup_on_repo: "{{ backup_pgcluster_selected_tool == 'pgbackrest' and pgbackrest_repo_host | length > 0 }}"
+    backup_execution_host: >-
+      {{ groups.get('pgbackrest', []) | first | default(pgbackrest_repo_host)
+         if backup_on_repo else inventory_hostname }}
   tasks:
     - name: Set default variables
       ansible.builtin.import_role:
@@ -104,6 +108,7 @@
         fail_msg: Set either 'pgbackrest_install' or 'wal_g_install' to true.
 
     - name: Create PostgreSQL backup
+      delegate_to: "{{ backup_execution_host }}"
       ansible.builtin.shell: "{{ backup_pgcluster_command }}"
       args:
         executable: /bin/bash
@@ -112,6 +117,7 @@
       register: backup_pgcluster_job
 
     - name: Wait for PostgreSQL backup to complete
+      delegate_to: "{{ backup_execution_host }}"
       ansible.builtin.async_status:
         jid: "{{ backup_pgcluster_job.ansible_job_id }}"
       register: backup_pgcluster_job_result
