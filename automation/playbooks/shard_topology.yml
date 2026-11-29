@@ -18,6 +18,20 @@
         autobase_shards: "{{ groups | vitabaks.autobase.shard_topology(hostvars, target_shard | default('all')) }}"
       run_once: true # noqa run-once
 
+    - name: Record the resolved logical name on each PostgreSQL node
+      ansible.builtin.set_fact:
+        autobase_cluster_name: "{{ cluster_name }}"
+      when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
+
+    - name: Require a single logical name across all shards
+      ansible.builtin.assert:
+        that: >-
+          groups['postgres_cluster'] | map('extract', hostvars, 'autobase_cluster_name')
+          | unique(case_sensitive=true) | list | length == 1
+        fail_msg: Set the same cluster_name on all PostgreSQL nodes in the sharded cluster.
+      run_once: true # noqa run-once
+      when: autobase_shards.explicit
+
     - name: Group PostgreSQL members and their repository by shard
       ansible.builtin.group_by:
         key: "autobase_{{ item }}"
