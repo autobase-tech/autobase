@@ -1,6 +1,13 @@
 ---
 # Generate in-memory inventory
 
+- name: Keep existing cloud servers ahead of new servers for DCS membership
+  ansible.builtin.set_fact:
+    ip_addresses: >-
+      {{ (ip_addresses | selectattr('name', 'in', cloud_existing_server_names) | list)
+         + (ip_addresses | rejectattr('name', 'in', cloud_existing_server_names) | list) }}
+  when: cloud_existing_server_names is defined
+
 # Note: for cluster scaling ansible_ssh_private_key_file is used to access existing servers.
 # For new cluster deployment a temporary ssh key is generated if ssh_key_name and ssh_key_content are not provided.
 - name: "Inventory | Set variable: ssh_private_key_file"

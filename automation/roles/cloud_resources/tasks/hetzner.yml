@@ -1,4 +1,19 @@
 ---
+- name: "Hetzner Cloud: Discover all labelled cluster servers"
+  hetzner.hcloud.server_info:
+    api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
+    label_selector: "Cluster={{ cluster_name }}"
+  register: hetzner_cluster_servers
+  when: state == 'present'
+
+- name: "Hetzner Cloud: Validate the existing shard layout"
+  ansible.builtin.import_tasks: check_shard_layout.yml
+  vars:
+    deployed_cloud_shards: "{{ dict(existing_servers | map(attribute='name')
+      | zip(existing_servers | map(attribute='labels.autobase-shard', default=''))) }}"
+    existing_servers: "{{ hetzner_cluster_servers.hcloud_server_info }}"
+  when: state == 'present'
+
 - name: "Hetzner Cloud: Validate spread placement group capacity"
   ansible.builtin.assert:
     that:
@@ -434,6 +449,15 @@
         label: "{{ cloud_server_names[idx] }}"
       register: server_info
 
+    - name: "Hetzner Cloud: Verify that existing shard servers belong to this cluster"
+      ansible.builtin.assert:
+        that: item.labels.Cluster | default('') == cluster_name
+        fail_msg: "Server {{ item.name }} does not belong to cluster {{ cluster_name }}."
+      loop: "{{ server_info.results | map(attribute='hcloud_server_info') | flatten }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: cloud_server_shards | length > 0
+
     - name: "Hetzner Cloud: Validate existing servers before assigning a placement group"
       ansible.builtin.assert:
         that:
@@ -473,7 +497,7 @@
         firewalls: "{{ firewalls_list }}"
         labels: >-
           {{
-            cloud_provider_tags | combine({'Cluster': cluster_name})
+            cloud_provider_tags | combine({'Cluster': cluster_name}, cloud_shard_identities.get(cloud_server_names[idx], {}))
             if (server_info.results[idx].hcloud_server_info | default([]) | length == 0)
             else omit
           }}

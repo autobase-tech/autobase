@@ -34,6 +34,14 @@
       register: azure_vm_info
       when: azure_resource_group_info.resourcegroups | length > 0
 
+    - name: "Azure: Validate the existing shard layout"
+      ansible.builtin.import_tasks: check_shard_layout.yml
+      vars:
+        deployed_cloud_shards: "{{ dict(existing_servers | map(attribute='name')
+          | zip(existing_servers | map(attribute='tags.autobase-shard', default=''))) }}"
+        existing_servers: "{{ azure_vm_info.vms | default([]) | selectattr('tags.Cluster', 'defined')
+          | selectattr('tags.Cluster', 'equalto', cluster_name) | list }}"
+
     - name: "Set variable: azure_existing_vms, zones_available, zones_existing"
       ansible.builtin.set_fact:
         azure_existing_vms: "{{ azure_vm_info.vms | default([]) | selectattr('name', 'in', cloud_server_names) | list }}"
@@ -337,7 +345,7 @@
           - "{{ item.name }}-network-interface"
         tags: >-
           {{
-            cloud_provider_tags | combine({'Cluster': cluster_name})
+            cloud_provider_tags | combine({'Cluster': cluster_name}, cloud_shard_identities.get(item.name, {}))
             if item.name not in zones_existing
             else omit
           }}

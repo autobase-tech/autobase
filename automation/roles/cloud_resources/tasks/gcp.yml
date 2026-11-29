@@ -105,6 +105,24 @@
 
 # Create (if state is present)
 - block:
+    - name: "GCP: Discover all labelled cluster VMs before changing the cluster"
+      google.cloud.gcp_compute_instance_info:
+        auth_kind: serviceaccount
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        zone: "{{ item }}"
+        filters:
+          - "labels.cluster = {{ cluster_name | lower | to_json }}"
+      loop: "{{ gcp_zone_info.resources | map(attribute='name') | list }}"
+      register: gcp_cluster_servers
+
+    - name: "GCP: Validate the existing shard layout"
+      ansible.builtin.import_tasks: check_shard_layout.yml
+      vars:
+        deployed_cloud_shards: "{{ dict(existing_servers | map(attribute='name')
+          | zip(existing_servers | map(attribute='labels.autobase-shard', default=''))) }}"
+        existing_servers: "{{ gcp_cluster_servers.results | map(attribute='resources') | flatten }}"
+
     # if ssh_key_content is not defined, get the user public key from the system (if exists)
     - name: "Set variable: ssh_key_content"
       ansible.builtin.set_fact:
@@ -401,7 +419,7 @@
           {{
             existing_vm.labels | default({}) if item.name in zones_existing
             else dict(cloud_provider_tags.keys() | map('lower') | zip(cloud_provider_tags.values() | map('lower')))
-            | combine({'cluster': cluster_name | lower})
+            | combine({'cluster': cluster_name | lower}, cloud_shard_identities.get(item.name, {}))
           }}
       loop: "{{ server_zone_placement }}"
       loop_control:

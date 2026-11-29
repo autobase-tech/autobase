@@ -1,4 +1,31 @@
 ---
+- name: "DigitalOcean: Discover existing Droplets before changing the cluster"
+  community.digitalocean.digital_ocean_droplet_info:
+    oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"
+  register: digital_ocean_cluster_servers
+  when: state == 'present'
+
+- name: "DigitalOcean: Validate the existing shard layout"
+  ansible.builtin.import_tasks: check_shard_layout.yml
+  vars:
+    deployed_cloud_shards: >-
+      {%- set identities = {} -%}
+      {%- for droplet in digital_ocean_cluster_servers.data if cluster_name in droplet.tags | default([]) -%}
+      {%- set tag = droplet.tags | select('match', '^autobase-shard:') | first | default('') -%}
+      {%- set _ = identities.update({droplet.name: tag | regex_replace('^autobase-shard:', '')}) -%}
+      {%- endfor -%}
+      {{ identities }}
+  when: state == 'present'
+
+- name: "DigitalOcean: Verify that existing shard Droplets belong to this cluster"
+  ansible.builtin.assert:
+    that: cluster_name in item.tags | default([])
+    fail_msg: "Droplet {{ item.name }} does not belong to cluster {{ cluster_name }}."
+  loop: "{{ digital_ocean_cluster_servers.data | default([]) | selectattr('name', 'in', cloud_server_names) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: state == 'present' and cloud_server_shards | length > 0
+
 # SSH key
 - block:
     # Delete the temporary ssh key from the cloud (if exists)
@@ -460,12 +487,15 @@
         ssh_keys: "{{ ssh_key_fingerprint }}"
         vpc_uuid: "{{ vpc_id | default(omit) }}"
         wait_timeout: 500
-        tags: "{{ digital_ocean_resource_tags }}"
+        tags: "{{ digital_ocean_resource_tags + shard_tags }}"
       loop: "{{ range(0, cloud_server_names | length) | list }}"
       loop_control:
         index_var: idx
         label: "{{ cloud_server_names[idx] }}"
       register: droplet_result
+      vars:
+        shard_identity: "{{ cloud_shard_identities.get(cloud_server_names[idx], {}).get('autobase-shard') }}"
+        shard_tags: "{{ ['autobase-shard:' ~ shard_identity] if shard_identity else [] }}"
 
     - name: "DigitalOcean: Create or modify Block Storage"
       community.digitalocean.digital_ocean_block_storage:

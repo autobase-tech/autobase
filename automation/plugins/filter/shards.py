@@ -17,6 +17,33 @@ def cloud_shard_placement(server_name, shards_count, servers_per_shard):
     }
 
 
+def cloud_preserves_shards(existing, placements):
+    """Verify provider metadata, with a fallback for the original generated VM names."""
+    shard_ids = {placement["shard_id"] for placement in placements.values()}
+    previous_ids = set()
+    has_metadata = False
+    for name, identity in existing.items():
+        placement = placements.get(name)
+        if identity:
+            has_metadata = True
+            if not placement or identity != f"{placement['shard_id']}-of-{len(shard_ids)}":
+                raise AnsibleFilterError(f"{name}: cannot change the deployed cloud shard set or assignment")
+            continue
+
+        match = re.search(r"-shard([0-9]+)-pg[0-9]+$", name)
+        if match:
+            shard_id = int(match[1])
+            previous_ids.add(shard_id)
+            if not placement or placement["shard_id"] != shard_id:
+                raise AnsibleFilterError(f"{name}: cannot change the deployed cloud shard assignment")
+        elif placements:
+            raise AnsibleFilterError(f"{name}: no deployed shard metadata or generated shard name to verify its assignment")
+
+    if previous_ids and not has_metadata and previous_ids != shard_ids:
+        raise AnsibleFilterError("Cannot change the deployed cloud shard count")
+    return True
+
+
 def shard_topology(groups, hostvars, target="all"):
     hosts = groups.get("postgres_cluster", [])
     explicit = any("shard_id" in hostvars[host] for host in hosts)
@@ -63,6 +90,7 @@ def shard_topology(groups, hostvars, target="all"):
 class FilterModule:
     def filters(self):
         return {
+            "cloud_preserves_shards": cloud_preserves_shards,
             "cloud_shard_placement": cloud_shard_placement,
             "shard_topology": shard_topology,
         }

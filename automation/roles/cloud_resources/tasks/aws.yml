@@ -150,6 +150,32 @@
             | selectattr('instances', 'defined') | map(attribute='instances') | flatten
           }}
 
+    - name: "AWS: Discover all tagged PostgreSQL servers before changing the cluster"
+      amazon.aws.ec2_instance_info:
+        access_key: "{{ aws_credentials.access_key | default(omit) }}"
+        secret_key: "{{ aws_credentials.secret_key | default(omit) }}"
+        session_token: "{{ aws_credentials.session_token | default(omit) }}"
+        region: "{{ server_location }}"
+        filters:
+          instance-state-name: [pending, running, stopping, stopped]
+          "tag:Cluster": "{{ cluster_name }}"
+      register: aws_cluster_servers
+
+    - name: "AWS: Validate the existing shard layout"
+      ansible.builtin.import_tasks: check_shard_layout.yml
+      vars:
+        deployed_cloud_shards: "{{ dict(existing_tags | map(attribute='Name') | zip(existing_tags | map(attribute='autobase-shard', default=''))) }}"
+        existing_tags: "{{ aws_cluster_servers.instances | map(attribute='tags') | selectattr('Name', 'defined') | list }}"
+
+    - name: "AWS: Verify that existing shard servers belong to this cluster"
+      ansible.builtin.assert:
+        that: item.tags.Cluster | default('') == cluster_name
+        fail_msg: "Instance {{ item.tags.Name }} does not belong to cluster {{ cluster_name }}."
+      loop: "{{ aws_existing_instances }}"
+      loop_control:
+        label: "{{ item.tags.Name }}"
+      when: cloud_server_shards | length > 0
+
     - name: "AWS: Validate that existing servers are in VPC '{{ vpc_id | default('') }}'"
       ansible.builtin.assert:
         that: existing_vpcs | difference([vpc_id]) | length == 0
@@ -371,7 +397,9 @@
                 delete_on_termination: true
             volumes: "{{ [system_volume] + ([] if use_local_disk | bool else [data_volume]) }}"
             metadata_options: "{{ imds_v2_options if aws_ec2_imds_v2_required | default(true) | bool else omit }}"
-            tags: "{{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name}) }}"
+            tags: >-
+              {{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name},
+                   cloud_shard_identities.get(cloud_server_names[idx], {})) }}
             purge_tags: false
           loop: "{{ range(0, cloud_server_names | length) | list }}"
           loop_control:
@@ -436,7 +464,9 @@
                   delete_on_termination: true
                   device_index: 0
               block_device_mappings: "{{ [system_volume] + ([] if use_local_disk | bool else [data_volume]) }}"
-            tags: "{{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name}) }}"
+            tags: >-
+              {{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name},
+                   cloud_shard_identities.get(cloud_server_names[idx], {})) }}
           loop: "{{ ec2_spot_instance_info.results }}"
           loop_control:
             index_var: idx
@@ -494,7 +524,9 @@
             name: "{{ cloud_server_names[idx] }}"
             filters:
               spot-instance-request-id: "{{ item.spot_request.spot_instance_request_id }}"
-            tags: "{{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name}) }}"
+            tags: >-
+              {{ cloud_provider_tags | combine({'Name': cloud_server_names[idx], 'Cluster': cluster_name},
+                   cloud_shard_identities.get(cloud_server_names[idx], {})) }}
             purge_tags: false
           loop: "{{ ec2_spot_request_result.results }}"
           loop_control:

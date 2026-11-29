@@ -212,6 +212,8 @@ servers_per_shard: 4
 
 Append `orders-db-shard2-pg04` to place a thirteenth VM in shard `2`. Autobase takes the VM names, shard assignments and bootstrap roles from `server_shards`. Preserve existing names, assignments, and entry order when adding a VM. To manage already provisioned VMs, use their current names as the keys.
 
+Autobase records the shard ID and shard count in cloud metadata and verifies them before provisioning more VMs or changing load balancers. For a deployment created before this metadata was written, Autobase can verify the original generated VM names. For custom names, verify the installed shard assignment and set the `autobase-shard` tag or label to `<id>-of-<count>` on each existing VM. On DigitalOcean, use the tag `autobase-shard:<id>-of-<count>`.
+
 ```yaml
 cluster_name: orders-db
 pgdog_install: true

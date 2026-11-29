@@ -48,3 +48,12 @@
       postgres_cluster: "{{ cloud_server_shards.keys() | list }}"
       master: "{{ cloud_server_shards | dict2items | selectattr('value.role', 'equalto', 'master') | map(attribute='key') | list }}"
       replica: "{{ cloud_server_shards | dict2items | selectattr('value.role', 'equalto', 'replica') | map(attribute='key') | list }}"
+
+- name: Prepare fixed shard metadata for cloud servers
+  ansible.builtin.set_fact:
+    cloud_shard_identities: >-
+      {%- set identities = {} -%}
+      {%- for name, server in cloud_server_shards.items() -%}
+      {%- set _ = identities.update({name: {'autobase-shard': server.shard_id ~ '-of-' ~ (cloud_shard_topology.ids | length)}}) -%}
+      {%- endfor -%}
+      {{ identities }}
