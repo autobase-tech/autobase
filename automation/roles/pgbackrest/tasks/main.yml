@@ -16,6 +16,26 @@
     - pgbackrest_auto_conf | default(true) | bool # to be able to disable auto backup settings
   tags: pgbackrest, pgbackrest_conf
 
+- name: "pgBackRest | Ensure 'repo1-host' and 'repo1-host-user' are set correctly"
+  ansible.builtin.set_fact:
+    pgbackrest_conf:
+      global: >-
+        {{ pgbackrest_conf.global | rejectattr('option', 'equalto', 'repo1-host') | rejectattr('option', 'equalto', 'repo1-host-user') | list
+        + [{ 'option': 'repo1-host', 'value': pgbackrest_repo_host }]
+        + [{ 'option': 'repo1-host-user', 'value': pgbackrest_repo_user }] }}
+      stanza: "{{ pgbackrest_conf.stanza }}" # keep 'stanza' section unchanged
+  vars:
+    repo_host_item: "{{ pgbackrest_conf.global | selectattr('option', 'equalto', 'repo1-host') | list | last }}"
+    repo_host_user_item: "{{ pgbackrest_conf.global | selectattr('option', 'equalto', 'repo1-host-user') | list | last }}"
+  when:
+    - "'postgres_cluster' in group_names"
+    - pgbackrest_repo_host | length > 0
+    # Execute the task only when 'repo1-host' or 'repo1-host-user' is undefined
+    # Or its value is not equal to 'pgbackrest_repo_host' and 'pgbackrest_repo_user'
+    - (repo_host_item is undefined or repo_host_item.value != pgbackrest_repo_host) or
+      (repo_host_user_item is undefined or repo_host_user_item.value != pgbackrest_repo_user)
+  tags: pgbackrest, pgbackrest_conf
+
 # GCS (if 'cloud_backup_provider=gcp')
 - block:
     # if 'gcs_key_file' is not defined, copy GCS key file from GCP_SERVICE_ACCOUNT_CONTENTS environment variable.
