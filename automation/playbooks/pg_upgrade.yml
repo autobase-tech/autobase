@@ -78,13 +78,12 @@
       loop: "{{ autobase_shards.selected }}"
       changed_when: false
 
-    - name: Require every PgDog host to be ready for the upgrade
-      run_once: true # noqa run-once
+    - name: Require every member of the selected shards to be ready for the upgrade
       ansible.builtin.assert:
         that:
-          - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
-        fail_msg: Every PgDog host must have a responding Patroni API before automatic maintenance.
-      when: pgdog_install | bool and pgdog_pool_pause | bool
+          - patroni_shard_primaries | length == 1
+          - patroni_shard_hosts | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
+        fail_msg: Every member of each selected shard must respond to Patroni before an in-place upgrade.
 
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
