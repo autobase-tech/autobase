@@ -101,6 +101,12 @@ class PgDogRoutesTests(unittest.TestCase):
         rollback = logical.pgdog_switch_shards(switched, {"": {"source": green, "target": blue}})["config"]
         self.assertEqual(tomllib.loads(rollback), tomllib.loads(config))
 
+    def test_regular_config_can_only_adopt_active_cutover_backends(self):
+        switched = logical.pgdog_switch_shards(self.config, {"0": self.pairs["0"]})["config"]
+        self.assertFalse(logical.pgdog_preserves_cutover_routes(switched, self.config))
+        self.assertTrue(logical.pgdog_preserves_cutover_routes(switched, switched.replace('pool_size = 20', 'pool_size = 10')))
+        self.assertTrue(logical.pgdog_preserves_cutover_routes(self.config, switched))
+
     def test_rejects_mismatched_live_routes_or_missing_shards(self):
         mismatched = self.config.replace("10.0.0.11", "10.0.0.19", 1)
         with self.assertRaisesRegex(AnsibleFilterError, "current routes"):

@@ -214,7 +214,8 @@ ansible-playbook -i upgrade.yml vitabaks.autobase.pg_logical_switchover_rollback
 ```
 
 After the rollback window, update the deployment inventory to reflect the active backend addresses before
-regenerating the PgDog configuration. Keep the blue PgDog instances available until clients can use a
+regenerating the PgDog configuration. Autobase checks that the inventory matches the active backends when
+replacing a configuration written by the switchover. Keep the blue PgDog instances available until clients can use a
 replacement endpoint. Clean up logical replication using the upgrade inventory and the same shard selection.
 
 ```bash

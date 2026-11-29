@@ -52,6 +52,19 @@ def logical_shard_topology(groups, hostvars, target="all"):
 
 
 _DATABASE_BLOCK = re.compile(r"^\[\[databases\]\][ \t]*\n.*?(?=^\[|\Z)", re.MULTILINE | re.DOTALL)
+_CUTOVER_HEADER = "# PgDog routes updated by Autobase blue-green switchover\n"
+
+
+def pgdog_preserves_cutover_routes(current, desired):
+    """An ordinary configuration run can adopt the active cutover routes."""
+    if not current.startswith(_CUTOVER_HEADER):
+        return True
+
+    def backends(config):
+        return {(entry.get("shard"), entry["host"], entry["port"])
+                for entry in tomllib.loads(config)["databases"]}
+
+    return backends(current) == backends(desired)
 
 
 def pgdog_switch_shards(config, pairs):
@@ -100,6 +113,8 @@ def pgdog_switch_shards(config, pairs):
 
         result = _DATABASE_BLOCK.sub(lambda block: replacements.get(block.start(), block.group()), config)
         tomllib.loads(result)
+        if not result.startswith(_CUTOVER_HEADER):
+            result = _CUTOVER_HEADER + result
         return {
             "config": result,
             "admin": settings["admin"],
@@ -116,4 +131,5 @@ class FilterModule:
         return {
             "logical_shard_topology": logical_shard_topology,
             "pgdog_switch_shards": pgdog_switch_shards,
+            "pgdog_preserves_cutover_routes": pgdog_preserves_cutover_routes,
         }

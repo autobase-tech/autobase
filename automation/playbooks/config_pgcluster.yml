@@ -35,6 +35,16 @@
         name: vitabaks.autobase.common
       tags: always
 
+    - name: Validate active PgDog routes before applying shared changes
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pgdog
+        tasks_from: check_routes
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+      tags: always
+
     - name: Require all shards for TLS certificate rotation
       ansible.builtin.assert:
         that: target_shard | default('all') == 'all'

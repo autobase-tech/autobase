@@ -1,0 +1,24 @@
+---
+- name: Check for an existing PgDog configuration
+  ansible.builtin.stat:
+    path: "{{ pgdog_conf_dir }}/pgdog.toml"
+    get_checksum: false
+  register: pgdog_config_file
+  tags: pgdog_conf, pgdog
+
+- name: Protect active blue-green routes when regenerating PgDog configuration
+  when: pgdog_config_file.stat.exists
+  tags: pgdog_conf, pgdog
+  block:
+    - name: Read the live PgDog configuration
+      ansible.builtin.slurp:
+        src: "{{ pgdog_conf_dir }}/pgdog.toml"
+      register: pgdog_live_config
+      no_log: true
+
+    - name: Require the inventory to reflect the active PgDog routes after a switchover
+      ansible.builtin.assert:
+        that: >-
+          pgdog_live_config.content | b64decode | vitabaks.autobase.pgdog_preserves_cutover_routes(
+            lookup('ansible.builtin.template', role_path ~ '/templates/pgdog.toml.j2'))
+        fail_msg: PgDog routes were changed by a blue-green switchover. Use an inventory matching the active backends.

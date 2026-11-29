@@ -1,4 +1,7 @@
 ---
+- name: Validate PgDog routes before changing the configuration
+  ansible.builtin.import_tasks: check_routes.yml
+
 - name: Ensure config directory "{{ pgdog_conf_dir | default('') }}" exist
   ansible.builtin.file:
     path: "{{ pgdog_conf_dir }}"
