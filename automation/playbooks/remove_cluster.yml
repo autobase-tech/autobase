@@ -34,6 +34,7 @@
           ansible.builtin.file:
             path: "{{ item }}"
             state: absent
+          register: postgres_removal
           loop: >-
             {{
               [
@@ -58,6 +59,12 @@
               {% else %}\
               {{ default_postgresql_data_dir }}\
               {% endif %}"
+
+        - name: Remove the shard identity after deleting PostgreSQL data
+          ansible.builtin.file:
+            path: /etc/autobase-shard.json
+            state: absent
+          when: postgres_removal is succeeded
       ignore_errors: true
       when: remove_postgres | default(false) | bool and inventory_hostname in groups['postgres_cluster']
 

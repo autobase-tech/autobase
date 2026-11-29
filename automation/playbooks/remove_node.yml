@@ -320,6 +320,12 @@
               {{ default_postgresql_data_dir }}\
               {% endif %}"
           when: remove_postgres_data | default(true) | bool
+
+        - name: Remove the shard identity after deleting PostgreSQL data
+          ansible.builtin.file:
+            path: /etc/autobase-shard.json
+            state: absent
+          when: remove_postgres_data | default(true) | bool
       when: inventory_hostname == target_node
       tags: postgres, postgresql
 
