@@ -85,6 +85,16 @@
       changed_when: false
       tags: always
 
+    - name: Require all PostgreSQL nodes before upgrading a shared pgBackRest repository
+      ansible.builtin.assert:
+        that: groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
+        fail_msg: All PostgreSQL nodes must be ready before updating a shared pgBackRest repository.
+      when:
+        - autobase_shards.explicit
+        - groups.get('pgbackrest', []) | length > 0
+        - target | default('postgres') == 'system'
+      tags: always
+
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
         msg:
