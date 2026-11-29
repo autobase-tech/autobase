@@ -9,6 +9,16 @@
   become_method: sudo
   any_errors_fatal: true
   tasks:
+    - name: Keep the shared pgBackRest repository and all shards on the same version
+      ansible.builtin.assert:
+        that: target_shard | default('all') == 'all'
+        fail_msg: Run target=system for all shards when updating a shared pgBackRest repository.
+      when:
+        - autobase_shards.explicit
+        - groups.get('pgbackrest', []) | length > 0
+        - target | default('postgres') == 'system'
+      tags: always
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
