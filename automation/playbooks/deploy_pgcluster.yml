@@ -92,7 +92,7 @@
 
     - name: Reuse the credentials of a running shard when retrying deployment
       ansible.builtin.set_fact:
-        shard_deploy_password_host: "{{ groups['primary'][0] }}"
+        shard_deploy_password_host: "{{ patroni_shard_primaries | first | default(groups['primary'][0]) }}"
       when: shard_id is defined and groups.get('primary', []) | length > 0
       tags: always
 
