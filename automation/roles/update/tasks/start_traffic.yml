@@ -10,7 +10,9 @@
     - { regexp: "nofailover: true", replace: "nofailover: false", tag: "nofailover" }
   loop_control:
     label: "{{ item.replace }}"
-  when: (item.tag ~ '=true') not in (patroni_tags | default('') | replace(' ', ''))
+  when:
+    - item.tag != 'noloadbalance' or not pgdog_install | bool
+    - (item.tag ~ '=true') not in (patroni_tags | default('') | replace(' ', ''))
 
 - name: Reload patroni service
   ansible.builtin.systemd:
@@ -19,10 +21,10 @@
     enabled: true
     state: reloaded
 
-- name: Make sure replica endpoint is available
+- name: Make sure the replica is available
   ansible.builtin.uri:
     url: "{{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}:\
-      {{ patroni_restapi_port }}/replica"
+      {{ patroni_restapi_port }}/{{ 'health' if pgdog_install | bool else 'replica' }}"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
   register: patroni_replica_result
