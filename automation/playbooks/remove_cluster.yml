@@ -82,7 +82,9 @@
           {{ (pgbackrest_repo_user | default('postgres', true))
              if inventory_hostname in groups.get('pgbackrest', [])
              else 'postgres' }}
-        patroni_scope: "{{ cluster_name ~ ('-shard' ~ removal_shard if removal_shard is not none else '') }}"
+        patroni_scope: >-
+          {{ hostvars[autobase_shards.bootstrap[removal_shard]].autobase_cluster_name ~ '-shard' ~ removal_shard
+             if removal_shard is not none else cluster_name }}
         removal_stanza: "{{ pgbackrest_stanza }}"
         default_pgbackrest_stanza: "{{ removal_stanza }}"
         default_pgbackrest_cron_jobs: "{{ [{ 'file': '/etc/cron.d/pgbackrest-' ~ default_pgbackrest_stanza }] }}"

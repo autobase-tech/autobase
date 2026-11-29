@@ -88,7 +88,9 @@
       loop_control:
         loop_var: repo_shard
       vars:
-        repo_stanza: "{{ cluster_name ~ '-shard' ~ repo_shard if repo_shard is not none else pgbackrest_stanza }}"
+        repo_stanza: >-
+          {{ hostvars[autobase_shards.bootstrap[repo_shard]].autobase_cluster_name ~ '-shard' ~ repo_shard
+             if repo_shard is not none else pgbackrest_stanza }}
       register: stanza_create_result
       changed_when:
         - stanza_create_result.rc == 0

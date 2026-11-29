@@ -1,4 +1,14 @@
 ---
+- name: Record the resolved PostgreSQL paths for the shared backup repository
+  ansible.builtin.set_fact:
+    pgbackrest_member_data_dir: "{{ postgresql_data_dir }}"
+    pgbackrest_member_socket_dir: "{{ postgresql_unix_socket_dir }}"
+  when:
+    - autobase_shards.explicit | default(false)
+    - "'postgres_cluster' in group_names"
+    - pgbackrest_repo_host | length > 0
+  tags: pgbackrest, pgbackrest_conf
+
 # Automatic setup of the backup configuration based on the selected backup cloud provider.
 - ansible.builtin.import_tasks: auto_conf.yml
   when:
@@ -190,7 +200,9 @@
       loop_control:
         loop_var: repo_shard
       vars:
-        repo_stanza: "{{ cluster_name ~ '-shard' ~ repo_shard if repo_shard is not none else pgbackrest_stanza }}"
+        repo_stanza: >-
+          {{ hostvars[autobase_shards.bootstrap[repo_shard]].autobase_cluster_name ~ '-shard' ~ repo_shard
+             if repo_shard is not none else pgbackrest_stanza }}
         repo_members: "{{ autobase_shards.members[repo_shard] if repo_shard is not none else groups['postgres_cluster'] }}"
   when:
     - "'pgbackrest' in group_names"
@@ -226,7 +238,9 @@
     apply:
       tags: pgbackrest, pgbackrest_cron
   vars:
-    patroni_scope: "{{ cluster_name ~ ('-shard' ~ repo_shard if repo_shard is not none else '') }}"
+    patroni_scope: >-
+      {{ hostvars[autobase_shards.bootstrap[repo_shard]].autobase_cluster_name ~ '-shard' ~ repo_shard
+         if repo_shard is not none else cluster_name }}
     cron_jobs: "{{ pgbackrest_cron_jobs }}"
   loop: "{{ autobase_shards.selected_ids if autobase_shards.explicit | default(false) else [none] }}"
   loop_control:
