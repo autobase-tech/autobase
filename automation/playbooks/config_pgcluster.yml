@@ -143,6 +143,15 @@
       check_mode: false
       tags: always
 
+    - name: Require all PgDog routers before applying shared configuration
+      ansible.builtin.assert:
+        that: groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
+        fail_msg: All PgDog hosts must have a responding Patroni API before publishing shared configuration.
+      when:
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+      tags: always
+
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
         msg:
@@ -252,13 +261,13 @@
         - cluster_vip | length > 0
 
     - role: vitabaks.autobase.postgresql_users
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_databases
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_schemas
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_index_maintenance
 
@@ -320,35 +329,6 @@
         tasks_from: stanza_create
       when: pgbackrest_install | default(false) | bool
 
-- name: Publish shared PgDog routing after a shard configuration change
-  hosts: postgres_cluster
-  gather_facts: false
-  any_errors_fatal: true
-  become: true
-  tags: [pgdog, pgdog_conf]
-  tasks:
-    - name: Check whether this run has a shared routing update
-      ansible.builtin.meta: end_host
-      when: target_shard | default('all') == 'all' or not pgdog_install | default(false) | bool
-
-    - name: Gather facts for the PgDog configuration
-      ansible.builtin.setup:
-
-    - name: Resolve backend addresses
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.bind_address
-      when: bind_address is not defined
-
-    - name: Reuse the logical cluster admin password
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.pre_checks
-        tasks_from: pgdog_password
-
-    - name: Publish all backend addresses and sharding rules
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.pgdog
-        tasks_from: config
-
 - name: Restart PostgreSQL Cluster if pending restart is required
   ansible.builtin.import_playbook: restart_pgcluster.yml
   when:
@@ -380,11 +360,11 @@
       tags: always
   roles:
     - role: vitabaks.autobase.postgresql_extensions
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # after the extensions, so that privileges can be granted on their objects
     - role: vitabaks.autobase.postgresql_privs
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # finish (info)
     - role: vitabaks.autobase.deploy_finish
@@ -393,5 +373,6 @@
     - role: vitabaks.autobase.secrets
       when:
         - current_patroni_leader_result.status | default(0) == 200
+        - target_shard | default('all') == 'all'
         - secrets_provider | default('') | length > 0
       tags: secrets, postgresql_users

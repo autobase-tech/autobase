@@ -203,6 +203,15 @@
       when: target_node in (groups[item] | default([]))
       tags: always
 
+    - name: Require all surviving PgDog routers before removing a PostgreSQL node
+      ansible.builtin.assert:
+        that: groups['postgres_cluster'] | difference([target_node] + groups.get('removal_postgres_survivors', [])) | length == 0
+        fail_msg: All surviving PgDog hosts must be reachable to remove a PostgreSQL backend from shared routing.
+      when:
+        - pgdog_install | bool
+        - target_node in groups.get('postgres_cluster', [])
+      tags: always
+
     - name: Report skipped local cleanup on an unavailable target
       run_once: true # noqa run-once
       ansible.builtin.debug:
