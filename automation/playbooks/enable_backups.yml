@@ -128,6 +128,14 @@
   gather_facts: true
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  pre_tasks:
+    - name: Configure PostgreSQL archiving and the pgBackRest repository connection
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: pgbackrest
+      when:
+        - "'postgres_cluster' in group_names"
+        - pgbackrest_install | bool
   roles:
     - role: vitabaks.autobase.pgbackrest
       when: pgbackrest_install | default(false) | bool
