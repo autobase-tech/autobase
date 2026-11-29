@@ -194,6 +194,7 @@
 
 - name: "(3/4) UPDATE: Primary"
   hosts: "primary:&autobase_{{ target_shard | default('all') }}"
+  serial: 1
   gather_facts: true
   become: true
   become_method: sudo
