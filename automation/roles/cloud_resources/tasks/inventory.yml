@@ -48,12 +48,13 @@
 - name: "Inventory | Set hostname for new PostgreSQL VMs"
   ansible.builtin.set_fact:
     hostname: "{{ item.name }}"
-  delegate_to: "{{ item.private_ip }}"
+  delegate_to: "{{ item.private_ip | default('localhost') }}"
   delegate_facts: true
   loop: "{{ ip_addresses | selectattr('created', 'defined') | selectattr('created') | list }}"
   loop_control:
     label: "{{ item.name }}"
   when:
+    - item is defined
     - hostvars[item.private_ip].hostname is undefined
     - item.name is match('(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\Z')
 
