@@ -12,7 +12,7 @@ Auxiliary role that prints PostgreSQL cluster information and connection details
   - Consul-based DNS names
   - Cloud load balancers (AWS NLB, GCP, Azure, DigitalOcean, Hetzner)
 
-For direct access to PgDog, `Connection info` includes a `pgdog` URI listing all PgDog nodes with `target_session_attrs=any` and `connect_timeout=3`.
+`Connection info` prints libpq URIs when direct access has multiple addresses. For PgDog, the `pgdog` URI lists all PgDog nodes with `target_session_attrs=any` and `connect_timeout=3`.
 
 For legacy direct connections, `Connection info` includes multi-host libpq URIs named `primary` and `replica`, with [`target_session_attrs=primary` and `standby`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNECT-TARGET-SESSION-ATTRS). These URIs use the PgBouncer port when installed or the PostgreSQL port otherwise, and require libpq 14 or newer.
 

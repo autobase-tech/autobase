@@ -161,11 +161,11 @@
           superuser: "{{ superuser_username }}"
           password: "{{ superuser_password }}"
           connection_string: >-
-            {{ {'pgdog': libpq_postgres_uri ~ '?target_session_attrs=any&connect_timeout=3'}
+            {{ ({'pgdog': libpq_postgres_uri ~ '?target_session_attrs=any&connect_timeout=3'}
                if pgdog_install | bool else {
                  'primary': libpq_postgres_uri ~ '?target_session_attrs=primary',
                  'replica': libpq_postgres_uri ~ '?target_session_attrs=standby'
-               } }}
+               }) if postgres_ip_addresses.split(',') | length > 1 else omit }}
       register: connection_info_local_postgres
       when: not with_haproxy_load_balancing | bool
   ignore_errors: true
