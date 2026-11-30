@@ -85,8 +85,9 @@
 - name: Postgres Cluster info
   run_once: true
   ansible.builtin.debug:
-    msg: "{{ patronictl_result.stdout_lines }}"
-  when: patronictl_result.stdout_lines is defined
+    msg: >-
+      {{ (patronictl_result.stdout | regex_replace('[+]\n(?=[+] Cluster:)', '+\n\n')).splitlines() }}
+  when: patronictl_result.stdout is defined
   tags: patroni_status, cluster_info, cluster_status, point_in_time_recovery
 
 # Connection info
