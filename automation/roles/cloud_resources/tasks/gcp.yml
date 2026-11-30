@@ -722,7 +722,7 @@
               'public_ip': item.networkInterfaces[0].accessConfigs[0].natIP | default(''),
               'private_ip': item.networkInterfaces[0].networkIP | default(''),
               'zone': item.zone | basename,
-              'created': item.id not in existing_instance_ids,
+              'created': (item.id is defined and item.id not in existing_instance_ids),
               'new_node': (cluster_scaling | default(false) | bool and item.id not in existing_instance_ids)
             }]
           }}
