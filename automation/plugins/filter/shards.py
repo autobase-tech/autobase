@@ -17,7 +17,7 @@ def cloud_shard_placement(server_name, shards_count, servers_per_shard):
     }
 
 
-def cloud_preserves_shards(existing, placements):
+def cloud_preserves_shards(existing, placements, server_names=()):
     """Verify provider metadata, with a fallback for the original generated VM names."""
     shard_ids = {placement["shard_id"] for placement in placements.values()}
     previous_ids = set()
@@ -28,6 +28,9 @@ def cloud_preserves_shards(existing, placements):
             has_metadata = True
             if not placement or identity != f"{placement['shard_id']}-of-{len(shard_ids)}":
                 raise AnsibleFilterError(f"{name}: cannot change the deployed cloud shard set or assignment")
+            continue
+
+        if not placements and name in server_names:
             continue
 
         match = re.search(r"-shard([0-9]+)-pg[0-9]+$", name)

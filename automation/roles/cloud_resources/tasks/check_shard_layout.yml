@@ -1,7 +1,7 @@
 ---
 - name: Check the fixed cloud shard set before provisioning servers or changing load balancers
   ansible.builtin.assert:
-    that: deployed_cloud_shards | vitabaks.autobase.cloud_preserves_shards(cloud_server_shards)
+    that: deployed_cloud_shards | vitabaks.autobase.cloud_preserves_shards(cloud_server_shards, cloud_server_names)
 
 - name: Record existing servers before creating new ones
   ansible.builtin.set_fact:
