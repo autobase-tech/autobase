@@ -17,7 +17,6 @@ pooler_mode = {{ pgdog_pooler_mode | to_json }}
 read_write_split = {{ pgdog_read_write_split | to_json }}
 read_write_strategy = {{ pgdog_read_write_strategy | to_json }}
 load_balancing_strategy = {{ pgdog_load_balancing_strategy | to_json }}
-# 'role = "auto"' needs the LSN check to detect the promotion of a replica.
 lsn_check_delay = 0
 lsn_check_interval = {{ pgdog_lsn_check_interval | int }}
 {% if pgdog_ban_replica_lag_bytes | string | length > 0 %}
