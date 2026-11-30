@@ -1,8 +1,8 @@
 ---
 - name: Validate the explicit server map
-  ansible.builtin.assert:
-    that: server_shards is mapping
-    fail_msg: Set server_shards to a mapping of VM names to their shard_id and role.
+  ansible.builtin.fail:
+    msg: Set server_shards to a mapping of VM names to their shard_id and role.
+  when: server_shards is not mapping
 
 - name: Validate the cloud shard count and size
   ansible.builtin.assert:
@@ -10,6 +10,7 @@
       - (shards_count | string) is match('^[1-9][0-9]*$')
       - (servers_per_shard | string) is match('^[1-9][0-9]*$')
     fail_msg: Set shards_count and servers_per_shard to positive integers.
+    quiet: true
   when: not server_shards
 
 - name: Check the inputs for a sharded deployment
@@ -18,6 +19,7 @@
       - pgdog_install | bool
       - server_count is none
     fail_msg: Set pgdog_install to true and remove server_count. Use shards_count with servers_per_shard, or provide server_shards.
+    quiet: true
   when: server_shards | length > 0 or shards_count | int > 1
 
 - name: Resolve cloud shard placement
@@ -34,6 +36,7 @@
       - "'' not in cloud_server_shards"
       - cloud_server_shards.values() | rejectattr('shard_id', 'defined') | list | length == 0
     fail_msg: Each server_shards entry must specify a VM name, a shard_id and a role.
+    quiet: true
   when: cloud_server_shards | length > 0
 
 - name: Resolve the cloud server list and topology

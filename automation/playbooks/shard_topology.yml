@@ -29,6 +29,7 @@
           groups['postgres_cluster'] | map('extract', hostvars, 'autobase_cluster_name')
           | unique(case_sensitive=true) | list | length == 1
         fail_msg: Set the same cluster_name on all PostgreSQL nodes in the sharded cluster.
+        quiet: true
       run_once: true # noqa run-once
       when: autobase_shards.explicit
 
@@ -55,12 +56,12 @@
       when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
 
     - name: Reject cluster_vip when using PgDog
-      ansible.builtin.assert:
-        that: cluster_vip == ''
-        fail_msg: Clear cluster_vip when using PgDog. Use a TCP load balancer or a list of PgDog hosts.
+      ansible.builtin.fail:
+        msg: Clear cluster_vip when using PgDog. Use a TCP load balancer or a list of PgDog hosts.
       when:
         - pgdog_install | bool
         - inventory_hostname in groups.get('postgres_cluster', [])
+        - cluster_vip != ''
 
     - name: Verify the installed topology before changing cluster membership or routing
       ansible.builtin.include_tasks: tasks/shard_identity.yml

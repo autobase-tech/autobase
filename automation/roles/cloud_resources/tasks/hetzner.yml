@@ -450,25 +450,27 @@
       register: server_info
 
     - name: "Hetzner Cloud: Verify that existing shard servers belong to this cluster"
-      ansible.builtin.assert:
-        that: item.labels.Cluster | default('') == cluster_name
-        fail_msg: "Server {{ item.name }} does not belong to cluster {{ cluster_name }}."
+      ansible.builtin.fail:
+        msg: "Server {{ item.name }} does not belong to cluster {{ cluster_name }}."
       loop: "{{ server_info.results | map(attribute='hcloud_server_info') | flatten }}"
       loop_control:
         label: "{{ item.name }}"
-      when: cloud_server_shards | length > 0
+      when:
+        - cloud_server_shards | length > 0
+        - item.labels.Cluster | default('') != cluster_name
 
     - name: "Hetzner Cloud: Validate existing servers before assigning a placement group"
-      ansible.builtin.assert:
-        that:
-          - item.placement_group | default('', true) == cluster_name + '-' + server_location or item.status == 'off'
-        fail_msg: >-
+      ansible.builtin.fail:
+        msg: >-
           Server {{ item.name }} must be powered off before it can join placement group {{ cluster_name }}-{{ server_location }}.
           Migrate existing nodes one at a time during maintenance, or set hetzner_placement_group=false to keep their current placement.
       loop: "{{ server_info.results | map(attribute='hcloud_server_info') | flatten }}"
       loop_control:
         label: "{{ item.name }}"
-      when: hetzner_placement_group | bool
+      when:
+        - hetzner_placement_group | bool
+        - item.placement_group | default('', true) != cluster_name + '-' + server_location
+        - item.status != 'off'
 
     - name: "Hetzner Cloud: Create or modify spread placement group"
       hetzner.hcloud.placement_group:

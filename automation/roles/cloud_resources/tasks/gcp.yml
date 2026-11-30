@@ -95,13 +95,12 @@
     quiet: true
 
 - name: "GCP: Validate existing VM cluster membership"
-  ansible.builtin.assert:
-    that: cluster_name in (item.tags['items'] | default([]))
-    fail_msg: "VM '{{ item.name }}' in '{{ item.zone | basename }}' does not have the cluster tag '{{ cluster_name }}'."
-    quiet: true
+  ansible.builtin.fail:
+    msg: "VM '{{ item.name }}' in '{{ item.zone | basename }}' does not have the cluster tag '{{ cluster_name }}'."
   loop: "{{ gcp_existing_instances }}"
   loop_control:
     label: "{{ item.name }}"
+  when: cluster_name not in (item.tags['items'] | default([]))
 
 # Create (if state is present)
 - block:

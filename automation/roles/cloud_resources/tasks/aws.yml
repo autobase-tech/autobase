@@ -168,13 +168,14 @@
         existing_tags: "{{ aws_cluster_servers.instances | map(attribute='tags') | selectattr('Name', 'defined') | list }}"
 
     - name: "AWS: Verify that existing shard servers belong to this cluster"
-      ansible.builtin.assert:
-        that: item.tags.Cluster | default('') == cluster_name
-        fail_msg: "Instance {{ item.tags.Name }} does not belong to cluster {{ cluster_name }}."
+      ansible.builtin.fail:
+        msg: "Instance {{ item.tags.Name }} does not belong to cluster {{ cluster_name }}."
       loop: "{{ aws_existing_instances }}"
       loop_control:
         label: "{{ item.tags.Name }}"
-      when: cloud_server_shards | length > 0
+      when:
+        - cloud_server_shards | length > 0
+        - item.tags.Cluster | default('') != cluster_name
 
     - name: "AWS: Validate that existing servers are in VPC '{{ vpc_id | default('') }}'"
       ansible.builtin.assert:

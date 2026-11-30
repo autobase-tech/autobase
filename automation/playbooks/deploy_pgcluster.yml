@@ -5,9 +5,9 @@
   any_errors_fatal: true
   pre_tasks:
     - name: Deploy the complete logical cluster
-      ansible.builtin.assert:
-        that: target_shard | default('all') == 'all'
-        fail_msg: Deploy all shards together. Use a maintenance playbook to target an existing shard.
+      ansible.builtin.fail:
+        msg: Deploy all shards together. Use a maintenance playbook to target an existing shard.
+      when: target_shard | default('all') != 'all'
       tags: always
 
     - name: Validate secrets configuration
@@ -60,7 +60,7 @@
       when: bind_address is not defined
       tags: always
 
-    - name: Discover existing shard leaders before reapplying a deployment
+    - name: Discover Patroni roles on initialized shard members
       ansible.builtin.uri:
         url: >-
           {{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr
@@ -76,7 +76,7 @@
       when: shard_id is defined and shard_identity_file.stat.exists | default(false)
       tags: always
 
-    - name: Reconfigure running shard members on repeat deployments
+    - name: Mark initialized shard members for configuration
       ansible.builtin.set_fact:
         postgresql_cluster_maintenance: true
         postgresql_exists: true
@@ -96,11 +96,14 @@
       when: shard_id is defined and groups.get('primary', []) | length > 0
       tags: always
 
-    - name: Require a single primary on each running shard
-      ansible.builtin.assert:
-        that: patroni_shard_primaries | length == 1
-        fail_msg: "Cannot redeploy {{ patroni_scope }} without one healthy leader."
-      when: existing_shard_member.status | default(0) in [200, 503]
+    - name: Require one Patroni leader before resuming deployment of an initialized shard
+      ansible.builtin.fail:
+        msg: >-
+          Cannot resume deployment of {{ patroni_scope }}.
+          Expected one healthy Patroni leader, found {{ patroni_shard_primaries | length }}.
+      when:
+        - existing_shard_member.status | default(0) in [200, 503]
+        - patroni_shard_primaries | length != 1
       tags: always
 
     # Print system information

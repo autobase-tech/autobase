@@ -18,13 +18,14 @@
   when: state == 'present'
 
 - name: "DigitalOcean: Verify that existing shard Droplets belong to this cluster"
-  ansible.builtin.assert:
-    that: cluster_name in item.tags | default([])
-    fail_msg: "Droplet {{ item.name }} does not belong to cluster {{ cluster_name }}."
+  ansible.builtin.fail:
+    msg: "Droplet {{ item.name }} does not belong to cluster {{ cluster_name }}."
   loop: "{{ digital_ocean_cluster_servers.data | default([]) | selectattr('name', 'in', cloud_server_names) | list }}"
   loop_control:
     label: "{{ item.name }}"
-  when: state == 'present' and cloud_server_shards | length > 0
+  when:
+    - state == 'present' and cloud_server_shards | length > 0
+    - cluster_name not in item.tags | default([])
 
 # SSH key
 - block:

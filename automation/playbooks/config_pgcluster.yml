@@ -46,13 +46,13 @@
       tags: always
 
     - name: Require all shards for TLS certificate rotation
-      ansible.builtin.assert:
-        that: target_shard | default('all') == 'all'
-        fail_msg: Use target_shard=all to rotate certificates shared by all PgDog instances.
+      ansible.builtin.fail:
+        msg: Use target_shard=all to rotate certificates shared by all PgDog instances.
       when:
         - autobase_shards.explicit
         - tls_cert_generate | bool
         - (tls_ca_regenerate | default(false) | bool) or (tls_cert_regenerate | default(false) | bool)
+        - target_shard | default('all') != 'all'
       tags: always
 
     - name: "[Prepare] Set maintenance variable"
@@ -154,12 +154,12 @@
       tags: always
 
     - name: Require all PgDog routers before applying shared configuration
-      ansible.builtin.assert:
-        that: groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
-        fail_msg: All PgDog hosts must have a responding Patroni API before publishing shared configuration.
+      ansible.builtin.fail:
+        msg: All PgDog hosts must have a responding Patroni API before publishing shared configuration.
       when:
         - pgdog_install | bool
         - target_shard | default('all') == 'all'
+        - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length > 0
       tags: always
 
     - name: "Print Patroni Cluster info"

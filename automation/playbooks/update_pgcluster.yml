@@ -10,13 +10,13 @@
   any_errors_fatal: true
   tasks:
     - name: Keep the shared pgBackRest repository and all shards on the same version
-      ansible.builtin.assert:
-        that: target_shard | default('all') == 'all'
-        fail_msg: Run target=system for all shards when updating a shared pgBackRest repository.
+      ansible.builtin.fail:
+        msg: Run target=system for all shards when updating a shared pgBackRest repository.
       when:
         - autobase_shards.explicit
         - groups.get('pgbackrest', []) | length > 0
         - target | default('postgres') == 'system'
+        - target_shard | default('all') != 'all'
       tags: always
 
     - name: Gather package facts
@@ -86,13 +86,13 @@
       tags: always
 
     - name: Require all PostgreSQL nodes before upgrading a shared pgBackRest repository
-      ansible.builtin.assert:
-        that: groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length == 0
-        fail_msg: All PostgreSQL nodes must be ready before updating a shared pgBackRest repository.
+      ansible.builtin.fail:
+        msg: All PostgreSQL nodes must be ready before updating a shared pgBackRest repository.
       when:
         - autobase_shards.explicit
         - groups.get('pgbackrest', []) | length > 0
         - target | default('postgres') == 'system'
+        - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length > 0
       tags: always
 
     - name: "Print Patroni Cluster info"

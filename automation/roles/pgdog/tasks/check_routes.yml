@@ -22,3 +22,4 @@
           pgdog_live_config.content | b64decode | vitabaks.autobase.pgdog_preserves_cutover_routes(
             lookup('ansible.builtin.template', role_path ~ '/templates/pgdog.toml.j2'))
         fail_msg: PgDog routes were changed by a blue-green switchover. Use an inventory matching the active backends.
+        quiet: true

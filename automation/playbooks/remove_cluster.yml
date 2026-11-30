@@ -12,9 +12,9 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
     - name: Require the whole logical cluster for removal
-      ansible.builtin.assert:
-        that: target_shard | default('all') == 'all'
-        fail_msg: Removing a shard changes the fixed topology. Use remove_node to remove a replica.
+      ansible.builtin.fail:
+        msg: Removing a shard changes the fixed topology. Use remove_node to remove a replica.
+      when: target_shard | default('all') != 'all'
   tasks:
     - block:
         - name: Stop and disable PgDog service

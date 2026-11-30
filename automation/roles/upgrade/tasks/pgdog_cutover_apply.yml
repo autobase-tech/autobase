@@ -12,6 +12,7 @@
   ansible.builtin.assert:
     that: item.stat.checksum == (pgdog_current_config.results[pgdog_router_index].content | b64decode | hash('sha256'))
     fail_msg: A PgDog configuration changed during the switch. Verify all routes before resuming client traffic.
+    quiet: true
   loop: "{{ pgdog_cutover_checksums.results | default([]) }}"
   loop_control:
     index_var: pgdog_router_index

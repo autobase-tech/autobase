@@ -64,13 +64,20 @@
       - item.column is string and item.column | length > 0
       - item.data_type in ['bigint', 'uuid', 'varchar']
       - item.keys() | difference(['database', 'schema', 'name', 'column', 'data_type']) | length == 0
+    quiet: true
   loop: "{{ pgdog_sharded_tables }}"
 
 - name: PgDog | Reserve backend routing fields for the inventory
-  ansible.builtin.assert:
-    that: item.pool_parameters | default({}, true) | intersect(['shard', 'role', 'host', 'port', 'name', 'database_name']) | length == 0
+  ansible.builtin.fail:
+    msg: "PgDog pool '{{ item.name }}' cannot override routing fields: {{ overridden_routing_fields | sort | join(', ') }}."
   loop: "{{ pgdog_pools }}"
-  when: shard_id is defined
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    overridden_routing_fields: "{{ item.pool_parameters | default({}, true) | intersect(['shard', 'role', 'host', 'port', 'name', 'database_name']) }}"
+  when:
+    - shard_id is defined
+    - overridden_routing_fields | length > 0
 
 - name: PgDog | Get max_connections
   ansible.builtin.import_tasks: max_connections.yml

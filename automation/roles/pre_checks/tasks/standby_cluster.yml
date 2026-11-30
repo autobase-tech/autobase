@@ -26,15 +26,17 @@
     fail_msg: >
       Invalid source cluster IPs:
       {{ source_cluster_hosts | reject('match', '^\\d+\\.\\d+\\.\\d+\\.\\d+$') | list }}
+    quiet: true
   when: standby_source_group is defined
 
 - name: Require each member of a standby shard to use the same source addresses
-  ansible.builtin.assert:
-    that: >-
+  ansible.builtin.fail:
+    msg: Set the same patroni_standby_cluster.host on every node in the standby shard.
+  when:
+    - shard_id is defined and standby_source_group is defined
+    - >-
       patroni_shard_hosts | map('extract', hostvars) | map(attribute='source_cluster_hosts', default=[])
-      | reject('equalto', source_cluster_hosts) | list | length == 0
-    fail_msg: Set the same patroni_standby_cluster.host on every node in the standby shard.
-  when: shard_id is defined and standby_source_group is defined
+      | reject('equalto', source_cluster_hosts) | list | length > 0
 
 - name: Register the source hosts for each standby shard
   ansible.builtin.add_host:

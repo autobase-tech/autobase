@@ -13,10 +13,11 @@
   when: autobase_shards.explicit and not shard_identity_file.stat.exists
 
 - name: Prevent converting an existing Patroni cluster in place
-  ansible.builtin.assert:
-    that: not existing_patroni_config.stat.exists
-    fail_msg: Existing Patroni configuration on a node without the requested shard identity.
-  when: autobase_shards.explicit and not shard_identity_file.stat.exists
+  ansible.builtin.fail:
+    msg: Existing Patroni configuration on a node without the requested shard identity.
+  when:
+    - autobase_shards.explicit and not shard_identity_file.stat.exists
+    - existing_patroni_config.stat.exists
 
 - name: Ensure the installed shard identity matches inventory
   vars:
@@ -45,7 +46,8 @@
       when: shard_identity_file.stat.exists or (autobase_shards.explicit and not ansible_check_mode)
 
     - name: Reject reassignment or changing the set of shards in place
-      ansible.builtin.assert:
-        that: installed_shard_identity.content | b64decode | from_json == expected_shard_identity
-        fail_msg: The configured shard topology differs from the installed cluster. Deploy a new cluster to redistribute data.
-      when: shard_identity_file.stat.exists or (autobase_shards.explicit and not ansible_check_mode)
+      ansible.builtin.fail:
+        msg: The configured shard topology differs from the installed cluster. Deploy a new cluster to redistribute data.
+      when:
+        - shard_identity_file.stat.exists or (autobase_shards.explicit and not ansible_check_mode)
+        - installed_shard_identity.content | b64decode | from_json != expected_shard_identity
