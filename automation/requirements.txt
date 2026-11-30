@@ -1,4 +1,4 @@
-ansible==14.6.0
+ansible==15.0.0
 boto3==1.44.12
 dopy==0.3.7
 google-auth==2.63.1

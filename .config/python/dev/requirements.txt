@@ -1,4 +1,4 @@
-ansible==14.6.0
+ansible==15.0.0
 ansible-lint==26.11.1
 ansible-compat==26.11.1
 yamllint==1.38.0
