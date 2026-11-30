@@ -45,7 +45,7 @@
   changed_when: false
 
 # add_host reserves hostname as an alias for the inventory name.
-- name: "Inventory | Set hostname for new PostgreSQL VMs"
+- name: "Inventory | Set hostname for new PostgreSQL hosts"
   ansible.builtin.set_fact:
     hostname: "{{ item.name }}"
   delegate_to: "{{ item.private_ip | default('localhost') }}"
