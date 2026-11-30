@@ -161,11 +161,10 @@
           superuser: "{{ superuser_username }}"
           password: "{{ superuser_password }}"
           connection_string: >-
-            {{ {'pgdog': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~
-                         '/postgres?target_session_attrs=any&connect_timeout=3'}
+            {{ {'pgdog': libpq_postgres_uri ~ '?target_session_attrs=any&connect_timeout=3'}
                if pgdog_install | bool else {
-                 'primary': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_primary_params,
-                 'replica': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_replica_params
+                 'primary': libpq_postgres_uri ~ '?target_session_attrs=primary',
+                 'replica': libpq_postgres_uri ~ '?target_session_attrs=standby'
                } }}
       register: connection_info_local_postgres
       when: not with_haproxy_load_balancing | bool
@@ -198,11 +197,10 @@
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
     database_port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
-    libpq_postgres_host_port: "{{ postgres_ip_addresses.split(',') | map('trim') | map('regex_replace', '$', ':' + database_port | string) | join(',') }}"
-    libpq_load_balance: "{{ '&load_balance_hosts=random' if postgresql_version | int >= 16 else '' }}"
-    # PgDog routes the queries by itself: it accepts writes on every node, regardless of the role of that node.
-    libpq_primary_params: "{{ '' if pgdog_install | bool else '?target_session_attrs=primary' }}"
-    libpq_replica_params: "{{ '' if pgdog_install | bool else '?target_session_attrs=standby' ~ libpq_load_balance }}"
+    libpq_postgres_uri: >-
+      {{ 'postgresql://' ~ superuser_username ~ '@'
+         ~ (postgres_ip_addresses.split(',') | map('trim') | map('regex_replace', '$', ':' + database_port | string) | join(','))
+         ~ '/postgres' }}
   when:
     - (cluster_vip is not defined or cluster_vip | length < 1)
     - dcs_type == "etcd"
