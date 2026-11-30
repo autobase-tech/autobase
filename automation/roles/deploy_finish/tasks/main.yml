@@ -54,7 +54,12 @@
   run_once: true
   become: true
   become_user: postgres
-  ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
+  ansible.builtin.command:
+    argv: "{{ ['patronictl', '-c', patroni_config_file | default('/etc/patroni/patroni.yml'), 'list'] + selected_scopes }}"
+  vars:
+    selected_scopes: >-
+      {{ autobase_shards.selected_ids | map('string') | map('regex_replace', '^', cluster_name ~ '-shard') | list
+         if autobase_shards.explicit | default(false) else [] }}
   register: patronictl_result
   environment:
     PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
