@@ -677,6 +677,7 @@
               'name': item.hcloud_server.name,
               'public_ip': item.hcloud_server.ipv4_address | default(''),
               'private_ip': item.hcloud_server.private_networks_info[0].ip | default(''),
+              'created': item.hcloud_server.id not in existing_server_ids,
               'new_node': (cluster_scaling | default(false) | bool and item.hcloud_server.id not in existing_server_ids)
             }]
           }}

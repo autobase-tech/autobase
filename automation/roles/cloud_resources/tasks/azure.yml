@@ -607,6 +607,7 @@
               'private_ip': item.ansible_facts.azure_vm.network_profile.network_interfaces[0].properties.ip_configurations[0].private_ip_address | default(''),
               'name': item.ansible_facts.azure_vm.name,
               'zone': item.ansible_facts.azure_vm.zones | default([], true) | first | default('') | string,
+              'created': item.ansible_facts.azure_vm.id not in existing_vm_ids,
               'new_node': (cluster_scaling | default(false) | bool and item.ansible_facts.azure_vm.id not in existing_vm_ids)
             }]
           }}

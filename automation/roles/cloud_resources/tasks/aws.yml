@@ -740,6 +740,7 @@
               'public_ip': item.instances[0].public_ip_address | default(''),
               'private_ip': item.instances[0].private_ip_address | default(''),
               'zone': item.instances[0].placement.availability_zone | default(''),
+              'created': item.instances[0].instance_id not in existing_instance_ids,
               'new_node': (cluster_scaling | default(false) | bool and item.instances[0].instance_id not in existing_instance_ids)
             }]
           }}

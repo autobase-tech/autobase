@@ -628,10 +628,12 @@
               'name': item.data.droplet.name,
               'public_ip': (item.data.droplet.networks.v4 | selectattr('type', 'equalto', 'public')).0.ip_address | default(''),
               'private_ip': (item.data.droplet.networks.v4 | selectattr('type', 'equalto', 'private')).0.ip_address | default(''),
+              'created': item.data.droplet.id not in existing_droplet_ids and item.data.droplet.id not in discovered_droplet_ids,
               'new_node': (cluster_scaling | default(false) | bool and item.data.droplet.id not in existing_droplet_ids)
             }]
           }}
       vars:
+        discovered_droplet_ids: "{{ digital_ocean_cluster_servers.data | default([]) | map(attribute='id') | list }}"
         existing_droplet_ids: >-
           {{
             digital_ocean_droplet_info.results | default([])

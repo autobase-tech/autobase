@@ -8,6 +8,8 @@ Provision the PostgreSQL cluster infrastructure in public clouds (AWS, GCP, Azur
 - Optionally create object storage for backups (S3/GCS/Azure Blob/Spaces/Hetzner Object Storage)
 - Generate in-memory inventory (postgres_cluster, master/replica, etcd_cluster/consul_instances).
 
+New PostgreSQL VMs default to their cloud server names when those names are valid hostname labels. An explicit inventory `hostname` takes precedence. Existing VMs retain their system hostnames so their Patroni and DCS member names are preserved.
+
 ## Requirements
 
 - Collections on control host:
