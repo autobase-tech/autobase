@@ -64,8 +64,14 @@
       - item.column is string and item.column | length > 0
       - item.data_type in ['bigint', 'uuid', 'varchar']
       - item.keys() | difference(['database', 'schema', 'name', 'column', 'data_type']) | length == 0
+    fail_msg: >-
+      Invalid PgDog sharded table routing rule: {{ item }}.
+      Ensure that the database is defined in pgdog_pools or
+      postgresql_databases and that all routing parameters are valid.
     quiet: true
   loop: "{{ pgdog_sharded_tables }}"
+  loop_control:
+    label: "{{ item.database }}.{{ item.name }}"
 
 - name: PgDog | Reserve backend routing fields for the inventory
   ansible.builtin.fail:
