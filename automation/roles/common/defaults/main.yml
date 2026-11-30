@@ -880,7 +880,7 @@ postgresql_archive_command: >-
 pg_probackup_install: false
 pg_probackup_install_from_postgrespro_repo: true
 pg_probackup_version: "{{ postgresql_version }}"
-pg_probackup_instance: "{{ patroni_scope }}"
+pg_probackup_instance: "{{ patroni_scope if shard_id is defined else 'pg_probackup_instance_name' }}"
 pg_probackup_dir: "/mnt/backup_dir"
 pg_probackup_threads: "4"
 pg_probackup_add_keys: "--recovery-target=latest --skip-external-dirs --no-validate"
