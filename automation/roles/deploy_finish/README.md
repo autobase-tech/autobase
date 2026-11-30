@@ -12,7 +12,9 @@ Auxiliary role that prints PostgreSQL cluster information and connection details
   - Consul-based DNS names
   - Cloud load balancers (AWS NLB, GCP, Azure, DigitalOcean, Hetzner)
 
-For clusters without a VIP or load balancer, connection details include multi-host libpq URIs named `primary` and `replica`, with [`target_session_attrs=primary` and `standby`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNECT-TARGET-SESSION-ATTRS), using the PgBouncer port when installed or the PostgreSQL port otherwise. PgBouncer connects to the local PostgreSQL instance on each node, so libpq can select a node with the required role through it. These URIs require libpq 14 or newer; `load_balance_hosts=random`, included for configured PostgreSQL versions 16 and newer, requires libpq 16 or newer.
+For direct access to PgDog, `Connection info` includes a `pgdog` URI listing all PgDog nodes with `target_session_attrs=any` and `connect_timeout=3`. With PostgreSQL 16 or newer configured, the URI also includes `load_balance_hosts=random`, which requires libpq 16 or newer.
+
+For legacy direct connections, `Connection info` includes multi-host libpq URIs named `primary` and `replica`, with [`target_session_attrs=primary` and `standby`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNECT-TARGET-SESSION-ATTRS). These URIs use the PgBouncer port when installed or the PostgreSQL port otherwise, and require libpq 14 or newer. The `replica` URI includes `load_balance_hosts=random` when PostgreSQL 16 or newer is configured.
 
 ## Dependencies
 

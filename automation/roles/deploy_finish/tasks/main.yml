@@ -161,7 +161,8 @@
           superuser: "{{ superuser_username }}"
           password: "{{ superuser_password }}"
           connection_string: >-
-            {{ {'pgdog': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres'}
+            {{ {'pgdog': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~
+                         '/postgres?target_session_attrs=any' ~ libpq_load_balance ~ '&connect_timeout=3'}
                if pgdog_install | bool else {
                  'primary': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_primary_params,
                  'replica': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_replica_params

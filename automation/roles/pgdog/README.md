@@ -103,7 +103,7 @@ This `psql` command passes the addresses of all eight PgDog nodes from the examp
 
 ```bash
 psql 'host=10.128.64.140,10.128.64.141,10.128.64.142,10.128.64.143,10.128.64.144,10.128.64.145,10.128.64.146,10.128.64.147
-port=6432 dbname=orders user=orders_user load_balance_hosts=random connect_timeout=3'
+port=6432 dbname=orders user=orders_user target_session_attrs=any load_balance_hosts=random connect_timeout=3'
 ```
 
 Clients must reconnect after losing an established connection.
