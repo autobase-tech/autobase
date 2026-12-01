@@ -268,6 +268,7 @@
     - role: vitabaks.autobase.etc_hosts
     - role: vitabaks.autobase.add_repository
     - role: vitabaks.autobase.packages
+    - role: vitabaks.autobase.os_users
     - role: vitabaks.autobase.sudo
     - role: vitabaks.autobase.mount
     - role: vitabaks.autobase.swap
