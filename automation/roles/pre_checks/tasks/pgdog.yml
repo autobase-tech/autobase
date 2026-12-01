@@ -71,7 +71,7 @@
     quiet: true
   loop: "{{ pgdog_sharded_tables }}"
   loop_control:
-    label: "{{ item.database }}.{{ item.name }}"
+    label: "{{ item.database | default('') }}.{{ item.name | default('*') }}"
 
 - name: PgDog | Reserve backend routing fields for the inventory
   ansible.builtin.fail:
