@@ -15,6 +15,7 @@
   ansible.builtin.stat:
     path: /etc/autobase-shard.json
   register: shard_identity_file
+  ignore_errors: true # The fatal block below handles failures separately from unreachable nodes.
   ignore_unreachable: "{{ shard_identity_ignore_unreachable | default(false) | bool }}"
 
 - name: Verify the shard identity of the PostgreSQL node
@@ -26,6 +27,13 @@
       shard: "shard{{ shard_id | default('') }}"
       shards: "{{ autobase_shards.ids | map('string') | map('regex_replace', '^', 'shard') | list }}"
   block:
+    - name: Stop when the installed shard identity cannot be checked
+      ansible.builtin.fail:
+        msg: >-
+          Could not check the installed shard identity.
+          {{ shard_identity_file.msg | default('No error details were returned.') }}
+      when: shard_identity_file is failed
+
     - name: Require all members of a sharded cluster to be reachable
       ansible.builtin.fail:
         msg: Cannot verify the shard identity of an unreachable node.
