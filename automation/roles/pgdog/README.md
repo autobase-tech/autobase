@@ -76,7 +76,7 @@ For examples of adding replicas across all shards or placing one replica in a sp
 
 ### Shard maintenance
 
-Pass the complete inventory to maintenance playbooks and set `target_shard` to select a shard. The default is `all`. Use `target_shard=all` to apply shared PgDog routes, users, passwords, databases, schemas, extensions, or privileges with `config_pgcluster`.
+Pass the complete inventory to maintenance playbooks and set `target_shard` to select a shard; `--limit` is rejected for a sharded cluster. The default is `all`. Use `target_shard=all` to apply shared PgDog routes, users, passwords, databases, schemas, extensions, or privileges with `config_pgcluster`.
 
 ```bash
 ansible-playbook -i inventory.yml vitabaks.autobase.switchover_pgcluster -e target_shard=1

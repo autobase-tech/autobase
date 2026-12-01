@@ -18,6 +18,21 @@
         autobase_shards: "{{ groups | vitabaks.autobase.shard_topology(hostvars, target_shard | default('all')) }}"
       run_once: true # noqa run-once
 
+    # PgDog routing, pg_hba.conf and the shard checks need every member of every shard.
+    - name: Reject --limit for a sharded cluster
+      ansible.builtin.fail:
+        msg: >-
+          --limit is not supported for a sharded cluster.
+          Pass the complete inventory and set target_shard to select a shard.
+      vars:
+        topology_hosts: >-
+          {{ groups.get('postgres_cluster', []) + groups.get('pgbackrest', []) + groups.get('etcd_cluster', [])
+             + groups.get('consul_instances', []) + groups.get('balancers', []) }}
+      when:
+        - autobase_shards.explicit
+        - topology_hosts | difference(ansible_play_hosts_all) | length > 0
+      run_once: true # noqa run-once
+
     - name: Record the resolved logical name on each PostgreSQL node
       ansible.builtin.set_fact:
         autobase_cluster_name: "{{ cluster_name }}"
@@ -85,8 +100,9 @@
               become: true
               tags: always
 
-# A separate play without any_errors_fatal: as before sharding, an unreachable node of a cluster
-# without shard IDs does not stop the run. Failed identity checks still stop it.
+# Every playbook that imports this one verifies the installed shard identity before it acts on the inventory.
+# A separate play without any_errors_fatal: as before sharding, an unreachable node does not stop the run
+# (failover, reinit and remove_node are run while a node is down). Failed identity checks still stop it.
 - name: Verify the installed shard identity
   hosts: postgres_cluster
   gather_facts: false
@@ -94,10 +110,12 @@
   roles:
     - vitabaks.autobase.common
   tasks:
-    - name: Verify the installed topology before changing cluster membership or routing
-      ansible.builtin.include_tasks: tasks/shard_identity.yml
+    - name: Verify the installed topology before acting on the inventory
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.common
+        tasks_from: shard_identity
+        apply:
+          tags: always
       vars:
         shard_identity_ignore_unreachable: true
-      when:
-        - shard_check_identity | default(false) | bool
-        - not shard_identity_selected_only | default(false) | bool or inventory_hostname in autobase_shards.selected
+      when: not shard_identity_selected_only | default(false) | bool or inventory_hostname in autobase_shards.selected

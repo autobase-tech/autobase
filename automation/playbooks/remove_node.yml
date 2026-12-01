@@ -36,16 +36,6 @@
       when: removal_node_facts is not unreachable
       tags: always
 
-    - name: Verify the installed topology before updating surviving routers
-      ansible.builtin.include_tasks:
-        file: tasks/shard_identity.yml
-        apply:
-          tags: always
-      when:
-        - removal_node_facts is not unreachable
-        - inventory_hostname in groups.get('postgres_cluster', [])
-      tags: always
-
     - name: Group available nodes for cluster queries
       ansible.builtin.group_by:
         key: removal_query_nodes

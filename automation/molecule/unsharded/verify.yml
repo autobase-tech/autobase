@@ -1,0 +1,58 @@
+---
+# 🚀 This playbook verifies a single Patroni cluster without shard IDs (the legacy topology)
+# 🎯 The connection pooler and load balancing are chosen randomly in converge.yml
+
+- name: Molecule.unsharded.verify
+  hosts: all
+  gather_facts: true
+  vars:
+    postgresql_version: "{{ test_postgresql_version }}"
+    pgdog_test_psql: "{{ postgresql_bin_dir }}/psql"
+    pgdog_test_uri: "postgresql://db1_user@127.0.0.1:6432/db1?sslmode=require&connect_timeout=10"
+  roles:
+    - vitabaks.autobase.common
+  pre_tasks:
+    - name: Gather network facts
+      ansible.builtin.setup:
+        gather_subset:
+          - network
+      when: ansible_all_ipv4_addresses is not defined
+
+    # Get docker0 interface IP if it exists
+    - name: Get docker0 interface IP
+      ansible.builtin.set_fact:
+        docker0_ip: "{{ ansible_docker0.ipv4.address | default('') }}"
+      when: ansible_docker0 is defined and ansible_docker0.ipv4 is defined
+
+    # Define bind_address for each host (first private IPv4, excluding docker0), unless set in inventory.
+    - name: Expose bind_address as facts
+      ansible.builtin.set_fact:
+        bind_address: >-
+          {{
+            (ansible_all_ipv4_addresses | ansible.utils.ipaddr('private') | reject('equalto', docker0_ip | default('')) | list)[0] |
+            default((ansible_all_ipv4_addresses | ansible.utils.ipaddr('private'))[0], true)
+          }}
+      when: bind_address is not defined
+
+  tasks:
+    # Including the test variables redefined in converge.yml
+    - name: Molecule.unsharded.verify | Include Test Variables
+      ansible.builtin.include_vars:
+        file: ../../test_vars.yml
+
+    # 🔄 Including all tests for the unsharded configuration
+    - name: Molecule.unsharded.verify | Include All Tests
+      ansible.builtin.include_tasks: "{{ item }}"
+      with_fileglob:
+        - ../tests/variables/main.yml
+        - ../tests/etcd/*.yml
+        - ../tests/patroni/*.yml
+        - ../tests/postgres/*.yml
+        - ../tests/roles/confd/main.yml
+        - ../tests/roles/deploy_finish/main.yml
+        - ../tests/roles/haproxy/main.yml
+        - ../tests/roles/patroni/main.yml
+        - ../tests/roles/pre_checks/main.yml
+        - ../tests/roles/prometheus_exporters/main.yml
+        - ../tests/roles/swap/main.yml
+        - ../tests/roles/pgdog/unsharded.yml # ends with a switchover, keep it last

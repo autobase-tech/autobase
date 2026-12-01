@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: shard_topology.yml
   vars:
     shard_config_addresses: true
-    shard_check_identity: true
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
 
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
   hosts: "postgres_cluster:etcd_cluster:&autobase_{{ target_shard | default('all') }}"

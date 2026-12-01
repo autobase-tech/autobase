@@ -252,6 +252,22 @@
     - not point_in_time_recovery | default(false) | bool
   tags: patroni, patroni_conf
 
+# deploy_pgcluster and add_node record the identity of a new shard member right before the first irreversible
+# step, the Patroni bootstrap (initdb and WAL archiving). What the earlier roles write is configuration that
+# a retry rewrites, so a failed attempt leaves nothing that blocks a corrected inventory.
+- name: Record the shard identity before writing the Patroni configuration
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.common
+    tasks_from: shard_identity
+    apply:
+      tags: always
+  vars:
+    shard_identity_record: true
+  when:
+    - shard_identity_record | default(false) | bool
+    - autobase_shards.explicit | default(false) | bool
+  tags: always
+
 - name: Create patroni config file
   ansible.builtin.import_tasks: patroni.yml
   when: cluster_scaling is not defined or not cluster_scaling | bool

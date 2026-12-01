@@ -37,7 +37,7 @@
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
   vars:
-    shard_check_identity: true
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
 
 - name: vitabaks.autobase.deploy_pgcluster | Perform pre-checks and preparation
   hosts: "etcd_cluster:consul_instances:balancers:postgres_cluster"
@@ -344,17 +344,6 @@
   any_errors_fatal: true
 
   pre_tasks:
-    # Recorded after the pre-checks, so a failed first attempt does not lock in an inventory being corrected.
-    - name: Record the shard identity before configuring Patroni
-      ansible.builtin.include_tasks:
-        file: tasks/shard_identity.yml
-        apply:
-          tags: always
-      vars:
-        shard_identity_record: true
-      when: autobase_shards.explicit
-      tags: always
-
     # if 'cloud_provider' is 'aws', 'gcp', or 'azure'
     # set_fact: 'pgbackrest_install' to configure Postgres backups if not disabled explicitly.
     - name: "Set variable: 'pgbackrest_install' to configure Postgres backups"
@@ -398,6 +387,8 @@
     - role: vitabaks.autobase.pgpass
 
     - role: vitabaks.autobase.patroni
+      vars:
+        shard_identity_record: true # right before the Patroni configuration is written
       when: existing_shard_member.status | default(0) not in [200, 503]
 
     - role: vitabaks.autobase.vip_manager

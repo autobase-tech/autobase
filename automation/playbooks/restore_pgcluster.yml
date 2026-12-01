@@ -3,7 +3,7 @@
   ansible.builtin.import_playbook: shard_topology.yml
   vars:
     shard_config_addresses: true
-    shard_check_identity: true
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
     shard_identity_selected_only: true
 
 - name: vitabaks.autobase.restore_pgcluster | Restore PostgreSQL Cluster
