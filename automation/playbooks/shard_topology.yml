@@ -55,20 +55,15 @@
         expected_scope: "{{ cluster_name }}-shard{{ shard_id }}"
       when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
 
-    - name: Reject cluster_vip when using PgDog
-      ansible.builtin.fail:
-        msg: Clear cluster_vip when using PgDog. Use a TCP load balancer or a list of PgDog hosts.
+    - name: Report that cluster_vip is not used with PgDog
+      ansible.builtin.debug:
+        msg: >-
+          cluster_vip is ignored when PgDog is installed: vip-manager is not configured.
+          Use a TCP load balancer or a list of PgDog hosts for client access.
       when:
         - pgdog_install | bool
-        - inventory_hostname in groups.get('postgres_cluster', [])
-        - cluster_vip != ''
-
-    - name: Verify the installed topology before changing cluster membership or routing
-      ansible.builtin.include_tasks: tasks/shard_identity.yml
-      when:
-        - shard_check_identity | default(false) | bool
-        - inventory_hostname in groups['postgres_cluster']
-        - not shard_identity_selected_only | default(false) | bool or inventory_hostname in autobase_shards.selected
+        - cluster_vip | default('', true) | length > 0
+        - inventory_hostname == groups['postgres_cluster'][0]
 
     # Patroni needs the shared DCS endpoints and every PgDog source address when
     # rendering pg_hba.conf. Inventories with bind_address need no remote lookup.
@@ -89,3 +84,20 @@
             apply:
               become: true
               tags: always
+
+# A separate play without any_errors_fatal: as before sharding, an unreachable node of a cluster
+# without shard IDs does not stop the run. Failed identity checks still stop it.
+- name: Verify the installed shard identity
+  hosts: postgres_cluster
+  gather_facts: false
+  tags: always
+  roles:
+    - vitabaks.autobase.common
+  tasks:
+    - name: Verify the installed topology before changing cluster membership or routing
+      ansible.builtin.include_tasks: tasks/shard_identity.yml
+      vars:
+        shard_identity_ignore_unreachable: true
+      when:
+        - shard_check_identity | default(false) | bool
+        - not shard_identity_selected_only | default(false) | bool or inventory_hostname in autobase_shards.selected

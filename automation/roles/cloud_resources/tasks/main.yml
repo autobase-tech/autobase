@@ -5,11 +5,6 @@
     tasks_from: postgresql_version
   when: state == 'present'
 
-- name: Reject cluster_vip when using PgDog
-  ansible.builtin.fail:
-    msg: Clear cluster_vip when using PgDog. Use a TCP load balancer or a list of PgDog hosts.
-  when: pgdog_install | bool and cluster_vip != ''
-
 - name: Resolve server names and shard placement before provisioning
   ansible.builtin.import_tasks: server_placement.yml
 
