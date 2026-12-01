@@ -18,9 +18,18 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 
 Say goodbye to manual database management 👋
 
-## Documentation
+## Scale PostgreSQL out, not just up
 
-Autobase documentation can be found [here](https://autobase.tech/docs).
+Go beyond the limits of a single PostgreSQL cluster by distributing data and workloads across multiple shards.
+
+Powered by [PgDog](https://github.com/pgdogdev/pgdog), applications interact with the distributed database through a unified PostgreSQL endpoint, with transparent query routing, connection pooling, and load balancing.
+
+Each shard is an independent, highly available PostgreSQL cluster powered by Patroni, with its own replication, automatic failover, backup, and recovery.
+
+See the [PgDog deployment guide](./automation/roles/pgdog/README.md) and [example inventory](./automation/inventory.example.yml).
+
+> [!NOTE]
+> PgDog is currently in beta testing and will be enabled by default in Autobase 3.0.
 
 ## Architecture
 
@@ -64,9 +73,7 @@ Autobase supports the following Linux distributions and CPU architectures.
 **CPU architectures:** x86_64 (amd64), aarch64 (arm64).
 
 > [!NOTE]
-> [PgDog](./automation/roles/pgdog/README.md) is currently in beta testing and will be enabled by default in Autobase 3.0.
->
-> It needs glibc 2.39 or newer, so it only runs on Debian 13, Ubuntu 24.04+ and the version 10 releases of the RHEL family.
+> PgDog requires glibc 2.39 or newer and is supported on Debian 13, Ubuntu 24.04 or newer, and version 10 releases of the RHEL family.
 
 ### PostgreSQL Versions
 
