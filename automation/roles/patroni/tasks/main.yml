@@ -260,13 +260,11 @@
     name: vitabaks.autobase.common
     tasks_from: shard_identity
     apply:
-      tags: always
-  vars:
-    shard_identity_record: true
+      tags: patroni, patroni_conf
   when:
     - shard_identity_record | default(false) | bool
     - autobase_shards.explicit | default(false) | bool
-  tags: always
+  tags: patroni, patroni_conf
 
 - name: Create patroni config file
   ansible.builtin.import_tasks: patroni.yml
