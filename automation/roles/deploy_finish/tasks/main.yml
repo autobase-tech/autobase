@@ -93,7 +93,7 @@
 # Connection info
 # Note: if the variable 'mask_password' is 'true', do not print the superuser password in connection info.
 
-# if 'cluster_vip' is defined
+# VIP endpoint for deployments without PgDog
 - block:
     # if 'with_haproxy_load_balancing' is 'true'
     - name: Connection info
@@ -127,12 +127,13 @@
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
   when:
+    - not pgdog_install | bool
     - cluster_vip is defined and cluster_vip | length > 0
     - dcs_type == "etcd"
     - (cloud_provider | default('') | length < 1 or not cloud_load_balancer | default(true) | bool)
   tags: conn_info, cluster_info, cluster_status, secrets
 
-# if 'cluster_vip' is not defined
+# Direct endpoints when PgDog is enabled or no VIP is configured
 - block:
     # if 'with_haproxy_load_balancing' is 'true'
     - name: Connection info
@@ -203,7 +204,7 @@
          ~ (postgres_ip_addresses.split(',') | map('trim') | map('regex_replace', '$', ':' + database_port | string) | join(','))
          ~ '/postgres' }}
   when:
-    - (cluster_vip is not defined or cluster_vip | length < 1)
+    - pgdog_install | bool or cluster_vip is not defined or cluster_vip | length < 1
     - dcs_type == "etcd"
     - (cloud_provider | default('') | length < 1 or not cloud_load_balancer | default(true) | bool)
   tags: conn_info, cluster_info, cluster_status, secrets
