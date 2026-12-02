@@ -188,7 +188,7 @@ The suffix reduces accidental collisions but does not guarantee that a name is a
 | Azure | azure_vm_image_sku | string | "" | Image SKU. |
 | Azure | azure_vm_image_version | string | "" | Image version. |
 | Hetzner | hetzner_load_balancer_type | string | lb21 | Load balancer type. |
-| Hetzner | hetzner_placement_group | bool | true | Place cluster servers in one spread placement group, on different physical hosts. Maximum 10 servers. |
+| Hetzner | hetzner_placement_group | bool | true | Place servers in a spread placement group per shard or unsharded cluster. Maximum 10 servers per group. |
 | Hetzner | hcloud_network_name | string | postgres-cluster-network-<zone> | Network name if creating one. |
 | Hetzner | hcloud_network_ip_range | string | 10.0.0.0/16 | Network CIDR. |
 | Hetzner | hcloud_subnetwork_ip_range | string | 10.0.1.0/24 | Subnet CIDR. |
@@ -197,7 +197,7 @@ The suffix reduces accidental collisions but does not guarantee that a name is a
 
 Use `shards_count` and `servers_per_shard` for shards of equal size, or provide a complete `server_shards` map for explicit placement. Both modes require `pgdog_install: true`. For an unsharded cluster, set `server_count` to the desired total.
 
-Both scaling examples start with `orders-db` deployed with `shards_count: 4` and the default `servers_per_shard: 3`, for a total of twelve VMs. Each shard has VMs numbered `pg01` through `pg03`. The `pg01` VM bootstraps the shard and the other VMs are replicas. On Hetzner, this layout exceeds the limit of one spread placement group. [Hetzner placement groups](#hetzner-placement-groups)
+Both scaling examples start with `orders-db` deployed with `shards_count: 4` and the default `servers_per_shard: 3`, for a total of twelve VMs. Each shard has VMs numbered `pg01` through `pg03`. The `pg01` VM bootstraps the shard and the other VMs are replicas.
 
 #### Automatic placement with `servers_per_shard`
 
@@ -404,16 +404,16 @@ Replace replicas one at a time:
 
 ### Hetzner placement groups
 
-By default, all Hetzner cluster servers are assigned to a `spread` placement group named `<cluster_name>-<server_location>`.
-The group is reused when scaling the cluster and deleted after the servers when `state: absent`.
-Hetzner guarantees that servers in the group run on different physical hosts; this does not provide availability-zone isolation.
+In new deployments, each shard gets a `spread` placement group named `<cluster_name>-<server_location>-shard<shard_id>` by default.
+An unsharded cluster uses one group named `<cluster_name>-<server_location>`.
+Autobase reuses these groups when adding replicas and deletes them after the servers when `state: absent`.
+Hetzner places members of the same group on different physical hosts. VMs from different groups can share a host, and a location outage can affect multiple groups.
 See the [Hetzner placement group FAQ](https://docs.hetzner.com/cloud/placement-groups/faq/).
 
-A spread group supports at most 10 servers. When `hetzner_placement_group` is enabled, deployment fails if the VM list exceeds this limit.
-Set `hetzner_placement_group: false` to skip placement group management during provisioning, without guaranteed host separation.
-This setting leaves existing server placement unchanged; cluster deletion still removes the managed group.
+A spread group supports up to 10 servers, with up to 50 placement groups per Hetzner project. Four shards with three VMs each use four groups. See [Hetzner's placement group limits](https://docs.hetzner.com/cloud/placement-groups/overview/#limits).
+Set `hetzner_placement_group: false` to provision new VMs without a group. Existing VMs keep their placement, and cluster deletion still removes the managed groups.
 
-For example, to grow a cluster from 10 to 11 servers:
+For example, to grow an unsharded cluster from 10 to 11 servers:
 
 ```yaml
 server_count: 11
@@ -425,8 +425,6 @@ Keep the setting disabled on subsequent runs while the cluster exceeds 10 server
 
 Existing servers outside the group must be powered off before they can be added.
 The role fails if any such server is running and never forces a shutdown or moves a running node between groups.
-For an existing cluster, migrate nodes individually during maintenance using Hetzner's controls, preserving a healthy primary and DCS quorum,
-then rerun provisioning once all existing nodes belong to the group. Alternatively, disable the feature to retain their current placement.
 
 ## Custom resource tags
 

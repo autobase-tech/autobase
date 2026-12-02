@@ -14,13 +14,29 @@
     existing_servers: "{{ hetzner_cluster_servers.hcloud_server_info }}"
   when: state == 'present'
 
+- name: "Hetzner Cloud: Resolve spread placement groups"
+  ansible.builtin.set_fact:
+    hetzner_server_placement_groups: >-
+      {%- set placement_groups = {} -%}
+      {%- for server in cloud_server_names -%}
+      {%- set name = cluster_placement_group ~ ('-shard' ~ cloud_shard_topology.by_host[server] if cloud_server_shards else '') -%}
+      {%- set _ = placement_groups.update({server: name}) -%}
+      {%- endfor -%}
+      {{ placement_groups }}
+  vars:
+    cluster_placement_group: "{{ cluster_name }}-{{ server_location }}"
+
 - name: "Hetzner Cloud: Validate spread placement group capacity"
   ansible.builtin.assert:
     that:
-      - cloud_server_names | length <= 10
+      - item.1 | length <= 10
     fail_msg: >-
-      Hetzner spread placement groups support at most 10 servers.
-      Reduce the number of servers or set hetzner_placement_group=false to deploy without guaranteed host separation.
+      Hetzner spread placement group {{ item.0 }} supports at most 10 servers, but {{ item.1 | length }} were requested.
+      Reduce the number of servers in the group or set hetzner_placement_group=false to skip managing placement groups.
+    quiet: true
+  loop: "{{ hetzner_server_placement_groups | dict2items | groupby('value') }}"
+  loop_control:
+    label: "{{ item.0 }}"
   when:
     - state == 'present'
     - hetzner_placement_group | bool
@@ -462,23 +478,24 @@
     - name: "Hetzner Cloud: Validate existing servers before assigning a placement group"
       ansible.builtin.fail:
         msg: >-
-          Server {{ item.name }} must be powered off before it can join placement group {{ cluster_name }}-{{ server_location }}.
-          Migrate existing nodes one at a time during maintenance, or set hetzner_placement_group=false to keep their current placement.
+          Server {{ item.name }} must be powered off before it can join placement group {{ hetzner_server_placement_groups[item.name] }}.
+          Set hetzner_placement_group=false to keep its current placement.
       loop: "{{ server_info.results | map(attribute='hcloud_server_info') | flatten }}"
       loop_control:
         label: "{{ item.name }}"
       when:
         - hetzner_placement_group | bool
-        - item.placement_group | default('', true) != cluster_name + '-' + server_location
+        - item.placement_group | default('', true) != hetzner_server_placement_groups[item.name]
         - item.status != 'off'
 
     - name: "Hetzner Cloud: Create or modify spread placement group"
       hetzner.hcloud.placement_group:
         api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
-        name: "{{ cluster_name }}-{{ server_location }}"
+        name: "{{ item }}"
         type: spread
         state: present
         labels: "{{ cloud_provider_tags | combine({'Cluster': cluster_name}) }}"
+      loop: "{{ hetzner_server_placement_groups.values() | unique | list }}"
       when: hetzner_placement_group | bool
 
     - name: "Hetzner Cloud: Create or modify server"
@@ -490,7 +507,7 @@
         image: "{{ server_image | lower }}"
         ssh_keys: "{{ ssh_key_names }}"
         location: "{{ server_location }}"
-        placement_group: "{{ (cluster_name + '-' + server_location) if hetzner_placement_group | bool else omit }}"
+        placement_group: "{{ hetzner_server_placement_groups[cloud_server_names[idx]] if hetzner_placement_group | bool else omit }}"
         force: false # Never power off an existing server to change its placement.
         enable_ipv4: "{{ server_public_ip | bool }}"
         enable_ipv6: false
@@ -728,8 +745,9 @@
     - name: "Hetzner Cloud: Delete spread placement group"
       hetzner.hcloud.placement_group:
         api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
-        name: "{{ cluster_name }}-{{ server_location }}"
+        name: "{{ item }}"
         state: absent
+      loop: "{{ hetzner_server_placement_groups.values() | unique | list }}"
 
     - name: "Hetzner Cloud: Delete volume"
       hetzner.hcloud.volume:
