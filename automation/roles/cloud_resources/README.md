@@ -38,9 +38,8 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | cloud_provider_tags | dict | Managed: autobase | Custom tags for supported resources; see [Custom resource tags](#custom-resource-tags). |
 | cloud_backup_provider_tags | dict | cloud_provider_tags | Tags for backup storage resources. An explicit dictionary replaces the inherited tags. |
 | state | string | present | present to create, absent to delete |
-| server_count | int | `3` for unsharded clusters | Total number of PostgreSQL servers for an unsharded cluster |
+| server_count | int | `3` | Number of servers per shard with automatic placement. |
 | shards_count | int | `1` | Set above `1` for automatic shard placement with PgDog |
-| servers_per_shard | int | `3` | Number of PostgreSQL VMs in each automatically placed shard |
 | server_shards | dict | `{}` | Complete map of VM names to their shard IDs and bootstrap roles. Takes precedence over automatic placement |
 | server_name | string | `cluster_name` with automatic sharding, otherwise `{{ cluster_name }}-pgnode` | Prefix for generated VM names |
 | server_type | string | "" | Instance/VM size (required) |
@@ -195,19 +194,19 @@ The suffix reduces accidental collisions but does not guarantee that a name is a
 
 ### Shard placement
 
-Use `shards_count` and `servers_per_shard` for shards of equal size, or provide a complete `server_shards` map for explicit placement. Both modes require `pgdog_install: true`. For an unsharded cluster, set `server_count` to the desired total.
+Use `shards_count` and `server_count` for shards of equal size. The total number of VMs is `shards_count × server_count`. A complete `server_shards` map takes precedence over both settings. Both sharding modes require `pgdog_install: true`.
 
-Both scaling examples start with `orders-db` deployed with `shards_count: 4` and the default `servers_per_shard: 3`, for a total of twelve VMs. Each shard has VMs numbered `pg01` through `pg03`. The `pg01` VM bootstraps the shard and the other VMs are replicas.
+Both scaling examples start with `orders-db` deployed with `shards_count: 4` and the default `server_count: 3`, for a total of twelve VMs. Each shard has VMs numbered `pg01` through `pg03`. The `pg01` VM bootstraps the shard and the other VMs are replicas.
 
-#### Automatic placement with `servers_per_shard`
+#### Automatic placement with `server_count`
 
-Set `servers_per_shard: 4` to add one VM ending in `pg04` to each shard, bringing the cluster to sixteen VMs.
+Set `server_count: 4` to add one VM ending in `pg04` to each shard, bringing the cluster to sixteen VMs.
 
 ```yaml
 cluster_name: orders-db
 pgdog_install: true
 shards_count: 4
-servers_per_shard: 4
+server_count: 4
 ```
 
 #### Explicit placement with `server_shards`

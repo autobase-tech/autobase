@@ -5,14 +5,14 @@ import re
 from ansible.errors import AnsibleFilterError
 
 
-def cloud_shard_placement(server_name, shards_count, servers_per_shard):
+def cloud_shard_placement(server_name, shards_count, server_count):
     """Generate cloud VM names in replica order, then by shard."""
     return {
         f"{server_name}-shard{shard}-pg{node:02d}": {
             "shard_id": shard,
             "role": "master" if node == 1 else "replica",
         }
-        for node in range(1, servers_per_shard + 1)
+        for node in range(1, server_count + 1)
         for shard in range(shards_count)
     }
 

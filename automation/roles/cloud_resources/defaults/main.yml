@@ -11,9 +11,8 @@ cloud_backup_provider_tags: "{{ cloud_provider_tags }}" # Tags for backup storag
 state: present # Set to 'present' to create a server, 'absent' to delete.
 
 shards_count: 1 # Set above 1 for automatic shard placement with PgDog.
-servers_per_shard: 3 # Number of PostgreSQL servers in each automatically placed shard.
 server_shards: {} # Explicit placement by VM name, with shard_id and role for each VM.
-server_count: "{{ none if shards_count | int > 1 or server_shards else 3 }}" # Total number of servers for an unsharded cluster.
+server_count: 3 # Number of servers per shard with automatic placement.
 server_name: "{{ cluster_name if shards_count | int > 1 else cluster_name ~ '-pgnode' }}" # Prefix for generated VM names.
 server_type: "" # (required) Server type.
 server_image: "" # (required) OS image for the server. For Azure, use variables 'azure_vm_image_offer', 'azure_vm_image_publisher', 'azure_vm_image_sku', 'azure_vm_image_version' instead of variable 'server_image'

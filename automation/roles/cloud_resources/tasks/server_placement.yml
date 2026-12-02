@@ -8,8 +8,8 @@
   ansible.builtin.assert:
     that:
       - (shards_count | string) is match('^[1-9][0-9]*$')
-      - (servers_per_shard | string) is match('^[1-9][0-9]*$')
-    fail_msg: Set shards_count and servers_per_shard to positive integers.
+      - shards_count | int == 1 or (server_count | string) is match('^[1-9][0-9]*$')
+    fail_msg: Set shards_count to a positive integer and, when sharding, set server_count to a positive integer.
     quiet: true
   when: not server_shards
 
@@ -17,8 +17,7 @@
   ansible.builtin.assert:
     that:
       - pgdog_install | bool
-      - server_count is none
-    fail_msg: Set pgdog_install to true and remove server_count. Use shards_count with servers_per_shard, or provide server_shards.
+    fail_msg: Set pgdog_install to true for sharding.
     quiet: true
   when: server_shards | length > 0 or shards_count | int > 1
 
@@ -26,7 +25,7 @@
   ansible.builtin.set_fact:
     cloud_server_shards: >-
       {{ server_shards if server_shards else
-         (server_name | lower | vitabaks.autobase.cloud_shard_placement(shards_count | int, servers_per_shard | int))
+         (server_name | lower | vitabaks.autobase.cloud_shard_placement(shards_count | int, server_count | int))
          if shards_count | int > 1 else {} }}
 
 - name: Validate names and shard IDs in the cloud inventory

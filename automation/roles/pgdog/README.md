@@ -67,7 +67,7 @@ This example provisions four shards with three VMs each.
 cluster_name: orders-db
 pgdog_install: true
 shards_count: 4
-servers_per_shard: 3
+server_count: 3
 ```
 
 Each shard has one bootstrap VM (`pg01`) and two replicas (`pg02` and `pg03`). VM names include the shard ID, for example `orders-db-shard0-pg01`.
