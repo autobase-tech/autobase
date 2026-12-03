@@ -12,3 +12,4 @@ transfer_etcd_leadership_before_reboot: true # Move etcd leadership off a coloca
 # pre-checks vars
 max_replication_lag_bytes: 10485760 # (10 MiB) Determines the size of the replication lag above which the update will not be performed.
 max_transaction_sec: 15 # (seconds) Determines the maximum transaction time, in the presence of which the update will not be performed.
+max_backup_wait_sec: 0 # (seconds) How long to wait for a running backup to finish (0 = do not wait); if it is still running, the update will not be performed.
