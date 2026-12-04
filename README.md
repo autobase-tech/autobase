@@ -18,7 +18,7 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 
 Say goodbye to manual database management 👋
 
-## PostgreSQL Sharding
+## PostgreSQL sharding
 
 Each shard is an independent, highly available PostgreSQL cluster powered by Patroni, with its own replication, automatic failover, backup, and recovery.
 

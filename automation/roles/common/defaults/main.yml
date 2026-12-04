@@ -462,7 +462,7 @@ postgresql_index_maintenance_cron_jobs:
 
 pgdog_install: false # or 'true' to use PgDog instead of PgBouncer and HAProxy
 # renovate: datasource=github-releases depName=pgdogdev/pgdog extractVersion=^v(?<version>.*)$
-pgdog_version: 0.1.66
+pgdog_version: 0.1.67
 pgdog_conf_dir: "/etc/pgdog"
 pgdog_listen_addr: "0.0.0.0" # Listen on all interfaces. Or use "{{ bind_address }}" to listen on a specific IP address.
 pgdog_listen_port: 6432
