@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+{% if update_package_pins_keep | default(false) | bool %}
+# update_package_pins of update_pgcluster (update_package_pins_keep): the next update replaces or removes them.
+{% else %}
+# update_package_pins of update_pgcluster: removed when the update completes.
+{% endif %}
+# A package whose pinned version is not available keeps the version installed on this host.
+{% set installed_packages = package_pins_installed | default(ansible_facts.packages | default({})) %}
+{% for name, version in update_package_pins | dictsort %}
+
+Package: {{ name }}
+Pin: version {{ version }}
+Pin-Priority: 990
+{% for installed_version in installed_packages.get(name, []) | map(attribute='version') | unique %}
+{% if installed_version != version | string %}
+
+Package: {{ name }}
+Pin: version {{ installed_version }}
+Pin-Priority: 989
+{% endif %}
+{% endfor %}
+{% endfor %}
