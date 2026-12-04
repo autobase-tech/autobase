@@ -23,6 +23,12 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
 
+    - name: Resolve the running Patroni scope
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: logical_patroni_scope
+      when: logical_shards.explicit
+
     - name: "[Prepare] Get Patroni cluster leader Node"
       ansible.builtin.uri:
         url: >-

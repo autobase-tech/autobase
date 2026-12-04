@@ -451,7 +451,7 @@ postgresql_index_maintenance_cron_jobs:
 # PgDog parameters
 ############################################################
 
-# PgDog is a connection pooler and a load balancer in one process - https://github.com/pgdogdev/pgdog
+# PgDog is a connection pooler, load balancer and database sharder in one process - https://github.com/pgdogdev/pgdog
 # It replaces both PgBouncer and HAProxy, so 'pgdog_install: true' also requires
 # 'pgbouncer_install: false' and 'with_haproxy_load_balancing: false' (enforced by the pre-checks).
 #

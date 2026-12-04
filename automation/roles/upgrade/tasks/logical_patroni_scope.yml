@@ -1,0 +1,30 @@
+---
+- name: Read the running Patroni scope
+  ansible.builtin.uri:
+    url: >-
+      {{ patroni_restapi_protocol | default('https') }}://{{ patroni_restapi_connect_addr
+        | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port
+        | default('8008') }}/patroni
+    status_code: 200
+    ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+  register: patroni_result
+  changed_when: false
+  check_mode: false
+  environment:
+    no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
+
+- name: Verify the running Patroni scope against the upgrade inventory
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} reports Patroni scope '{{ actual_scope }}', but the inventory expects '{{ expected_scope }}'.
+      Check cluster_name and shard_id in the upgrade inventory.
+  vars:
+    actual_scope: "{{ patroni_result.json.patroni.scope | default('unknown') }}"
+    expected_scope: "{{ cluster_name }}-shard{{ shard_id }}"
+  when:
+    - logical_shards.explicit
+    - actual_scope != expected_scope
+
+- name: Use the scope reported by Patroni
+  ansible.builtin.set_fact:
+    patroni_scope: "{{ patroni_result.json.patroni.scope }}"

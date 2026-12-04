@@ -109,8 +109,9 @@ Deploy each green shard as a standby of the matching blue shard. Set `patroni_st
 pair. Autobase adds replication access on the listed blue hosts for that green shard. To manage `pg_hba.conf`
 yourself, set `patroni_standby_cluster_auto_hba: false` on green.
 
-Give both sides the same shard IDs. List every node in `source_cluster` and `target_cluster` in the upgrade
-inventory. The same procedure works for a deployment with a single explicit `shard_id: 0`.
+Give both sides the same shard IDs and use each deployment's `cluster_name`. List every node in `source_cluster`
+and `target_cluster` in the upgrade inventory. Autobase checks the running Patroni scope against these values
+on each selected node. The same procedure works for a deployment with a single explicit `shard_id: 0`.
 
 ```yaml
 all:

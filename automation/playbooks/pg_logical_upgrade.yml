@@ -28,22 +28,10 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
 
-    - name: "[Prepare] Get Patroni cluster name"
-      ansible.builtin.uri:
-        url: >-
-          {{ patroni_restapi_protocol | default('https') }}://{{ patroni_restapi_connect_addr
-            | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port
-            | default('8008') }}/patroni
-        status_code: 200
-        ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
-      register: patroni_result
-      changed_when: false
-      environment:
-        no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
-
-    - name: Use the Patroni scope reported by the running cluster
-      ansible.builtin.set_fact:
-        patroni_scope: "{{ patroni_result.json.patroni.scope }}"
+    - name: Resolve the running Patroni scope
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: logical_patroni_scope
 
     - name: "[Prepare] Get Patroni cluster leader node"
       ansible.builtin.uri:
