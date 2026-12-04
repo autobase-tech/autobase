@@ -1,4 +1,43 @@
 ---
+# Runs first: after a long wait for the backup, the checks below see the current state.
+- name: "[Pre-Check] Make sure that no backup is running (wait up to {{ max_backup_wait_sec | default(0) | int }} seconds)"
+  ansible.builtin.command:
+    argv:
+      - pgrep
+      - --list-full
+      - --full
+      - >-
+        {{ [pgbackrest_install | default(false) | bool | ternary(pgbackrest_backup_pattern, ''),
+            wal_g_install | default(false) | bool | ternary(wal_g_backup_pattern, '')]
+           | select | join('|') }}
+  register: backup_process
+  changed_when: false
+  failed_when: backup_process.rc not in [0, 1] # 0: found, 1: not found
+  check_mode: false
+  until: backup_process.rc != 0
+  retries: "{{ ((max_backup_wait_sec | default(0) | int) / 30) | round(0, 'ceil') | int }}"
+  delay: 30
+  vars:
+    pgbackrest_backup_pattern: '^([^ ]*/)?pgbackrest( .*)? backup(:[a-z]+)?( |$)'
+    wal_g_backup_pattern: '^([^ ]*/)?wal-g( .*)? backup-push( |$)'
+  when: pgbackrest_install | default(false) | bool or wal_g_install | default(false) | bool
+
+# Stop, if the backup is still running
+- block:
+    - name: "Print running backup processes"
+      ansible.builtin.debug:
+        msg: "{{ backup_process.stdout_lines }}"
+
+    - name: "Pre-Check error. Please try again later"
+      ansible.builtin.fail:
+        msg: >-
+          A backup is running on {{ inventory_hostname }}
+          (waited {{ max_backup_wait_sec | default(0) | int }} seconds), please try again later.
+  when:
+    - backup_process.rc is defined
+    - backup_process.rc == 0
+    - not ansible_check_mode
+
 - name: "[Pre-Check] Make sure that all etcd endpoints are healthy"
   become: true
   become_user: root
