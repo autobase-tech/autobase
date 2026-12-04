@@ -45,7 +45,9 @@
   ansible.builtin.set_fact:
     pgdog_cutover_configs: "{{ pgdog_cutover_configs | default({}) | combine({item.item: candidate}) }}"
   vars:
-    candidate: "{{ item.content | b64decode | vitabaks.autobase.pgdog_switch_shards(pgdog_cutover_routes) }}"
+    candidate: >-
+      {{ item.content | b64decode | vitabaks.autobase.pgdog_switch_shards(
+         pgdog_cutover_routes, rollback=logical_switchover_rollback | default(false) | bool) }}
   loop: "{{ pgdog_current_config.results | default([]) }}"
   run_once: true # noqa run-once
   no_log: true
@@ -73,3 +75,11 @@
   run_once: true # noqa run-once
   no_log: true
   diff: false
+
+- name: Report the TLS mode for the new PgDog routes
+  ansible.builtin.debug:
+    msg: >-
+      PgDog will use tls_verify=prefer for switched PostgreSQL backends that currently verify certificates.
+      Certificate verification for those routes can be restored once the routers trust the target CA.
+  run_once: true # noqa run-once
+  when: pgdog_cutover_configs.values() | selectattr('tls_verification_relaxed') | list | length > 0

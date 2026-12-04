@@ -53,6 +53,7 @@ def logical_shard_topology(groups, hostvars, target="all"):
 
 _DATABASE_BLOCK = re.compile(r"^\[\[databases\]\][ \t]*\n.*?(?=^\[|\Z)", re.MULTILINE | re.DOTALL)
 _CUTOVER_HEADER = "# PgDog routes updated by Autobase blue-green switchover\n"
+_BACKEND_TLS_MODE = re.compile(r"^tls_verify[ \t]*=.*$", re.MULTILINE)
 
 
 def pgdog_preserves_cutover_routes(current, desired):
@@ -67,7 +68,7 @@ def pgdog_preserves_cutover_routes(current, desired):
     return backends(current) == backends(desired)
 
 
-def pgdog_switch_shards(config, pairs):
+def pgdog_switch_shards(config, pairs, rollback=False):
     """Replace the selected shards in an Autobase-generated PgDog config."""
     try:
         settings = tomllib.loads(config)
@@ -82,6 +83,8 @@ def pgdog_switch_shards(config, pairs):
                 routes[entry["name"], shard].append((block, entry))
 
         replacements = {}
+        tls_verification_relaxed = False
+        general_mode = settings["general"].get("tls_verify", "prefer")
         required = {(entry["name"], shard) for entry in databases for shard in pairs}
         if not required or required != routes.keys():
             raise ValueError("each pool must have all selected shards")
@@ -100,6 +103,15 @@ def pgdog_switch_shards(config, pairs):
                 raise ValueError(f"{pool}, shard {shard}: backend options must match within the pool")
 
             template = entries[0][0].group()
+            if not rollback and options.get("tls_verify", general_mode) in ("verify_ca", "verify_full"):
+                tls_override = 'tls_verify = "prefer"'
+                if "tls_verify" in options:
+                    template = _BACKEND_TLS_MODE.sub(tls_override, template, count=1)
+                else:
+                    template = f"{template.rstrip()}\n{tls_override}\n"
+                options["tls_verify"] = "prefer"
+                tls_verification_relaxed = True
+
             new_blocks = []
             for host, port in target:
                 new_block = re.sub(r"^host[ \t]*=.*$", lambda _: f"host = {json.dumps(host)}", template, count=1,
@@ -119,6 +131,7 @@ def pgdog_switch_shards(config, pairs):
             "config": result,
             "admin": settings["admin"],
             "port": settings["general"].get("port", 6432),
+            "tls_verification_relaxed": tls_verification_relaxed,
             "routes": sorted((entry["name"], entry.get("shard", -1), entry["host"], entry["port"])
                              for entry in databases),
         }

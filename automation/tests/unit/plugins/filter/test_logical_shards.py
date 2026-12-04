@@ -82,15 +82,38 @@ class PgDogRoutesTests(unittest.TestCase):
         self.assertEqual(candidate["port"], 6432)
 
     def test_switch_and_roll_back_one_shard_preserves_previously_switched_routes(self):
-        first = logical.pgdog_switch_shards(self.config, {"0": self.pairs["0"]})["config"]
+        config = self.config.replace('port = 6432\n', 'port = 6432\ntls_verify = "verify_ca"\n')
+        config = config.replace('pool_size = 20\n', 'pool_size = 20\ntls_verify = "verify_full"\n', 1)
+        first_candidate = logical.pgdog_switch_shards(config, {"0": self.pairs["0"]})
+        self.assertTrue(first_candidate["tls_verification_relaxed"])
+        first = first_candidate["config"]
+        first_config = tomllib.loads(first)
+        self.assertEqual(first_config["general"]["tls_verify"], "verify_ca")
+        self.assertEqual([entry.get("tls_verify") for entry in first_config["databases"]],
+                         ["prefer", None, "prefer", None])
+
         second = logical.pgdog_switch_shards(first, {"1": self.pairs["1"]})["config"]
-        reverse = {"1": {"source": self.pairs["1"]["target"], "target": self.pairs["1"]["source"]}}
-        rollback = logical.pgdog_switch_shards(second, reverse)["config"]
-        self.assertEqual(self.hosts_by_shard(tomllib.loads(rollback)),
-                         {0: [("10.0.0.20", 6432)], 1: [("10.0.0.11", 5432)]})
+        reverse = {"0": {"source": self.pairs["0"]["target"], "target": self.pairs["0"]["source"]}}
+        rollback = logical.pgdog_switch_shards(second, reverse, rollback=True)
+        self.assertFalse(rollback["tls_verification_relaxed"])
+        rolled_back = tomllib.loads(rollback["config"])
+        self.assertEqual(self.hosts_by_shard(rolled_back),
+                         {0: [("10.0.0.10", 5432)], 1: [("10.0.0.21", 5432), ("10.0.0.22", 5432)]})
+        self.assertTrue(all(entry["tls_verify"] == "prefer" for entry in rolled_back["databases"]))
+
+    def test_existing_backend_prefer_and_none_override_the_general_mode(self):
+        config = self.config.replace('port = 6432\n', 'port = 6432\ntls_verify = "verify_full"\n')
+        for mode in ("prefer", "none"):
+            with self.subTest(mode=mode):
+                overrides = config.replace('role = "auto"\n', f'role = "auto"\ntls_verify = "{mode}"\n')
+                candidate = logical.pgdog_switch_shards(overrides, self.pairs)
+                self.assertFalse(candidate["tls_verification_relaxed"])
+                self.assertTrue(all(entry["tls_verify"] == mode
+                                    for entry in tomllib.loads(candidate["config"])["databases"]))
 
     def test_switch_and_roll_back_unsharded_pools(self):
         config = self.config.replace('shard = 0\n', '').replace('shard = 1\n', '')
+        config = config.replace('port = 6432\n', 'port = 6432\ntls_verify = "verify_ca"\n')
         blue = [["10.0.0.10", 5432], ["10.0.0.11", 5432]]
         green = [["10.0.0.20", 5432]]
         switched = logical.pgdog_switch_shards(config, {"": {"source": blue, "target": green}})["config"]
@@ -98,8 +121,17 @@ class PgDogRoutesTests(unittest.TestCase):
         self.assertEqual([(entry["name"], entry["host"]) for entry in databases],
                          [("orders", "10.0.0.20"), ("postgres", "10.0.0.20")])
         self.assertTrue(all("shard" not in entry for entry in databases))
-        rollback = logical.pgdog_switch_shards(switched, {"": {"source": green, "target": blue}})["config"]
-        self.assertEqual(tomllib.loads(rollback), tomllib.loads(config))
+        self.assertTrue(all(entry["tls_verify"] == "prefer" for entry in databases))
+        reverse = {"": {"source": green, "target": blue}}
+        for mode in ("prefer", "verify_full"):
+            with self.subTest(mode=mode):
+                active = switched.replace('tls_verify = "prefer"', f'tls_verify = "{mode}"')
+                rollback = logical.pgdog_switch_shards(active, reverse, rollback=True)
+                expected = tomllib.loads(config)
+                for entry in expected["databases"]:
+                    entry["tls_verify"] = mode
+                self.assertEqual(tomllib.loads(rollback["config"]), expected)
+                self.assertFalse(rollback["tls_verification_relaxed"])
 
     def test_regular_config_can_only_adopt_active_cutover_backends(self):
         switched = logical.pgdog_switch_shards(self.config, {"0": self.pairs["0"]})["config"]

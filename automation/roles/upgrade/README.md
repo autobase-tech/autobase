@@ -100,6 +100,9 @@ Keep applications running on the existing blue PgDog endpoint. The switchover pl
 updates the routes, and resumes traffic automatically. If any clients write directly to blue PostgreSQL through
 connections that bypass PgDog, stop those writes before running switchover.
 
+When PgDog routes switch to green, backends using `verify_ca` or `verify_full` switch to `prefer`.
+PgDog attempts TLS without verifying the PostgreSQL server certificate for those routes.
+
 #### Sharded clusters with PgDog
 
 Deploy each green shard as a standby of the matching blue shard. Set `patroni_standby_cluster.host` for each
