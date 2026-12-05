@@ -42,7 +42,7 @@ class Cluster:
         controller.cancelled.wait = lambda delay: wait(min(delay, 0.001))
 
     def query(self, server, sql, admin=True, arguments=None, columns=(), cancellable=True):
-        action = sql if sql in ('MAINTENANCE ON', 'MAINTENANCE OFF', 'SHOW CLIENTS state', 'SHOW POOLS') else (
+        action = sql if sql in ('MAINTENANCE ON', 'MAINTENANCE OFF', 'FORCE_RELOAD', 'SHOW CLIENTS state', 'SHOW POOLS') else (
             'terminate' if sql == maintenance.TERMINATE_QUERY else 'postgres')
         with self.lock:
             key = (server, action)
@@ -64,6 +64,9 @@ class Cluster:
                     failure = 'Cannot disable maintenance'
                 else:
                     self.paused[server] = False
+            elif action == 'FORCE_RELOAD':
+                if server in self.plan.get('fail_reload', ()):
+                    failure = 'Cannot load the configuration'
             elif action == 'SHOW CLIENTS state':
                 states = self.plan.get('clients', {}).get(server, ['idle'])
                 state = states[min(index, len(states) - 1)]
@@ -106,6 +109,21 @@ class CoordinatorTests(unittest.TestCase):
         enabled = [at for action, event, at, _ in cluster.events if action == 'MAINTENANCE ON' and event == 'end']
         checked = [at for action, event, at, _ in cluster.events if action == 'SHOW CLIENTS state' and event == 'start']
         self.assertGreaterEqual(min(checked), max(enabled))
+
+    def test_router_only_maintenance_does_not_query_postgres(self):
+        controller, cluster = self.setup_cluster(params={'check_postgres': False, 'terminate_after': 0}, active=True)
+        controller.run()
+        self.assertTrue(all(cluster.paused.values()))
+        self.assertFalse(any(action in ('postgres', 'terminate') for action, _, _, _ in cluster.events))
+
+    def test_reload_failure_leaves_all_routers_paused(self):
+        controller, cluster = self.setup_cluster(params={'state': 'reloaded'}, fail_reload=['127.0.0.2'])
+        cluster.paused = dict.fromkeys(controller.servers, True)
+        with self.assertRaises(maintenance.MaintenanceError) as caught:
+            controller.run()
+        self.assertEqual(set(caught.exception.errors), {'127.0.0.2'})
+        self.assertTrue(all(cluster.paused.values()))
+        self.assertEqual(set(cluster.calls), {(server, 'FORCE_RELOAD') for server in controller.servers})
 
     def test_partial_failure_waits_for_late_success_before_compensation(self):
         controller, cluster = self.setup_cluster(fail_on=['127.0.0.2'], on_delays={'127.0.0.1': 0.03})

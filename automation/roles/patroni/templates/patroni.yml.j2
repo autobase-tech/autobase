@@ -1,7 +1,7 @@
 #jinja2: trim_blocks:True,lstrip_blocks:True
 ---
 
-scope: {{ patroni_cluster_name }}
+scope: {{ patroni_scope }}
 name: {{ ansible_hostname }}
 namespace: /{{ patroni_etcd_namespace | default('service') }}
 
@@ -214,7 +214,7 @@ postgresql:
       {{ parameter.option }}: {{ parameter.value }}
 {%   endif %}
 {% endfor %}
-#    rewind:  # Has no effect on postgres 10 and lower
+#    rewind:
 #      username: rewind_user
 #      password: rewind_password
   parameters:

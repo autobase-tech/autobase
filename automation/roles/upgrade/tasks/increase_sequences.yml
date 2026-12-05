@@ -25,7 +25,7 @@
     - name: "Increase sequence values on target database ({{ dbname | default('') }}). Add +{{ pg_sequences_increase_value | default(0) }} to current value."
       ansible.builtin.command: "{{ psql_command }} -d {{ dbname }} -h 127.0.0.1 -f /tmp/pg_sequences_{{ dbname }}.sql"
   vars:
-    source_primary_host: "{{ (groups['source_primary'] | first) | default('', true) }}"
+    source_primary_host: "{{ logical_source_primary }}"
     source_primary_host_addr: >-
       {{
         hostvars[source_primary_host].patroni_bind_address

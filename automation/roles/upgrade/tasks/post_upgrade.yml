@@ -24,7 +24,7 @@
       environment:
         PGPASSFILE: "{{ hostvars[delegate_host]._postgresql_cli_passfile_path }}"
   vars:
-    source_primary_host: "{{ (groups.get('source_primary', []) | first) | default('') }}"
+    source_primary_host: "{{ logical_source_primary }}"
     delegate_host: "{{ (source_primary_host | length > 0) | ternary(source_primary_host, inventory_hostname) }}" # to avoid error with empty host
     psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   when:
@@ -159,14 +159,12 @@
 - block:
     - name: pgbackrest | Check pg-path option
       delegate_to: "{{ pgbackrest_delegate }}"
-      run_once: true
       ansible.builtin.command: "grep -c '^pg[0-9]*-path=' {{ pgbackrest_conf_file | dirname }}/conf.d/{{ pgbackrest_stanza }}.conf"
       register: pg_path_count
       changed_when: false
 
     - name: pgbackrest | Update pg-path in pgbackrest.conf
       delegate_to: "{{ pgbackrest_delegate }}"
-      run_once: true
       ansible.builtin.replace:
         path: "{{ pgbackrest_conf_file | dirname }}/conf.d/{{ pgbackrest_stanza }}.conf"
         regexp: "^pg{{ idx + 1 }}-path=.*$"
@@ -179,7 +177,6 @@
 
     - name: pgbackrest | Upgrade stanza "{{ pgbackrest_stanza | default('') }}"
       delegate_to: "{{ pgbackrest_delegate }}"
-      run_once: true
       ansible.builtin.command: "pgbackrest --stanza={{ pgbackrest_stanza }} --no-online stanza-upgrade"
       when: pg_path_count.stdout | int > 0 and pgbackrest_stanza_upgrade | bool
   become: true
@@ -188,6 +185,7 @@
   vars:
     pgbackrest_delegate: "{{ (groups.get('pgbackrest', []) | list | first) | default(inventory_hostname, true) }}"
   when:
+    - inventory_hostname in groups.get('primary', [])
     - pgbackrest_install | bool
     - (pgbackrest_repo_host | default('')) | length > 0
     - (groups.get('pgbackrest', []) | length) > 0

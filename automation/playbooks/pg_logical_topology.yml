@@ -1,0 +1,49 @@
+---
+- name: Resolve the source and target shard pairs
+  hosts: source_cluster:target_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Validate the PostgreSQL version
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: postgresql_version
+
+    - name: Read source and target topology from inventory
+      ansible.builtin.set_fact:
+        logical_shards: "{{ groups | vitabaks.autobase.logical_shard_topology(hostvars, target_shard | default('all')) }}"
+      run_once: true # noqa run-once
+
+    - name: Select PgDog cutover for the source cluster
+      ansible.builtin.set_fact:
+        logical_pgdog_cutover: >-
+          {{ logical_shards.explicit or (groups.get('source_cluster', []) | map('extract', hostvars)
+             | selectattr('pgdog_install', 'defined') | map(attribute='pgdog_install')
+             | map('bool') | select('equalto', true) | list | length > 0) }}
+      run_once: true # noqa run-once
+
+    - name: Require all members of each selected source and target pair
+      ansible.builtin.assert:
+        that:
+          - groups.get('source_cluster', []) | length > 0
+          - groups.get('target_cluster', []) | length > 0
+          - groups['source_cluster'] | intersect(groups['target_cluster']) | length == 0
+          - logical_shards.selected | difference(ansible_play_hosts_all) | length == 0
+        fail_msg: Use distinct source and target groups and include all nodes in each selected pair.
+      run_once: true # noqa run-once
+      when: logical_pgdog_cutover
+
+    - name: Group selected source and target nodes
+      ansible.builtin.group_by:
+        key: logical_selected
+      when: inventory_hostname in logical_shards.selected
+      changed_when: false
+
+    - name: Require replication of every database routed through PgDog
+      ansible.builtin.assert:
+        that: pg_replication_database | default('all') == 'all'
+        fail_msg: Set pg_replication_database=all. PgDog switches all database routes for the selected backends.
+      when:
+        - logical_pgdog_cutover
+        - inventory_hostname in logical_shards.selected

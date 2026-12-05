@@ -1,0 +1,121 @@
+---
+- name: Resolve Patroni shards from inventory
+  hosts: postgres_cluster:pgbackrest:etcd_cluster:consul_instances:balancers
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  roles:
+    - vitabaks.autobase.common
+  tasks:
+    - name: Validate the PostgreSQL version
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: postgresql_version
+      when: inventory_hostname in groups.get('postgres_cluster', [])
+
+    - name: Validate the complete logical cluster topology
+      ansible.builtin.set_fact:
+        autobase_shards: "{{ groups | vitabaks.autobase.shard_topology(hostvars, target_shard | default('all')) }}"
+      run_once: true # noqa run-once
+
+    # PgDog routing, pg_hba.conf and the shard checks need every member of every shard.
+    - name: Reject --limit for a sharded cluster
+      ansible.builtin.fail:
+        msg: >-
+          --limit is not supported for a sharded cluster.
+          Pass the complete inventory and set target_shard to select a shard.
+      vars:
+        topology_hosts: >-
+          {{ groups.get('postgres_cluster', []) + groups.get('pgbackrest', []) + groups.get('etcd_cluster', [])
+             + groups.get('consul_instances', []) + groups.get('balancers', []) }}
+      when:
+        - autobase_shards.explicit
+        - topology_hosts | difference(ansible_play_hosts_all) | length > 0
+      run_once: true # noqa run-once
+
+    - name: Record the resolved logical name on each PostgreSQL node
+      ansible.builtin.set_fact:
+        autobase_cluster_name: "{{ cluster_name }}"
+      when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
+
+    - name: Require a single logical name across all shards
+      ansible.builtin.assert:
+        that: >-
+          groups['postgres_cluster'] | map('extract', hostvars, 'autobase_cluster_name')
+          | unique(case_sensitive=true) | list | length == 1
+        fail_msg: Set the same cluster_name on all PostgreSQL nodes in the sharded cluster.
+        quiet: true
+      run_once: true # noqa run-once
+      when: autobase_shards.explicit
+
+    - name: Group PostgreSQL members and their repository by shard
+      ansible.builtin.group_by:
+        key: "autobase_{{ item }}"
+      loop: "{{ ['all'] + member_shards }}"
+      vars:
+        member_shards: >-
+          {{ [shard_id | default(0)] if 'postgres_cluster' in group_names else
+             autobase_shards.ids if 'pgbackrest' in group_names else [] }}
+      changed_when: false
+
+    - name: Validate routing for explicitly sharded inventories
+      ansible.builtin.assert:
+        that:
+          - pgdog_install | default(false) | bool
+          - patroni_scope == expected_scope
+          - not (pgbackrest_install | default(false) | bool) or pgbackrest_stanza | default(expected_scope) == expected_scope
+          - not (pg_probackup_install | default(false) | bool) or pg_probackup_instance | default(expected_scope) == expected_scope
+        fail_msg: Explicit shards require PgDog and a backup namespace matching the generated Patroni scope.
+      vars:
+        expected_scope: "{{ cluster_name }}-shard{{ shard_id }}"
+      when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
+
+    - name: Report that cluster_vip is not used with PgDog
+      ansible.builtin.debug:
+        msg: >-
+          cluster_vip is ignored when PgDog is installed: vip-manager is not configured.
+          Use a TCP load balancer or a list of PgDog hosts for client access.
+      when:
+        - pgdog_install | bool
+        - cluster_vip | default('', true) | length > 0
+        - inventory_hostname == groups['postgres_cluster'][0]
+
+    # Patroni needs the shared DCS endpoints and every PgDog source address when
+    # rendering pg_hba.conf. Inventories with bind_address need no remote lookup.
+    - name: Discover addresses needed to render configuration for a selected shard
+      when:
+        - shard_config_addresses | default(false) | bool and target_shard | default('all') != 'all'
+        - autobase_shards.explicit and bind_address is not defined
+        - inventory_hostname in groups.get('postgres_cluster', []) + groups.get('etcd_cluster', [])
+      block:
+        - name: Gather platform facts for backend address discovery
+          ansible.builtin.setup:
+            gather_subset: [min]
+          when: ansible_os_family is undefined
+
+        - name: Resolve backend address
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.bind_address
+            apply:
+              become: true
+              tags: always
+
+# Every playbook that imports this one verifies the installed shard identity before it acts on the inventory.
+# A separate play without any_errors_fatal: as before sharding, an unreachable node does not stop the run
+# (failover, reinit and remove_node are run while a node is down). Failed identity checks still stop it.
+- name: Verify the installed shard identity
+  hosts: postgres_cluster
+  gather_facts: false
+  tags: always
+  roles:
+    - vitabaks.autobase.common
+  tasks:
+    - name: Verify the installed topology before acting on the inventory
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.common
+        tasks_from: shard_identity
+        apply:
+          tags: always
+      vars:
+        shard_identity_ignore_unreachable: true
+      when: not shard_identity_selected_only | default(false) | bool or inventory_hostname in autobase_shards.selected

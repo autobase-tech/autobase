@@ -1,6 +1,12 @@
 ---
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+  vars:
+    shard_config_addresses: true
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
+
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
-  hosts: postgres_cluster:etcd_cluster
+  hosts: "postgres_cluster:etcd_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -27,6 +33,26 @@
     - name: Set default variables
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
+      tags: always
+
+    - name: Validate active PgDog routes before applying shared changes
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pgdog
+        tasks_from: check_routes
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+      tags: always
+
+    - name: Require all shards for TLS certificate rotation
+      ansible.builtin.fail:
+        msg: Use target_shard=all to rotate certificates shared by all PgDog instances.
+      when:
+        - autobase_shards.explicit
+        - tls_cert_generate | bool
+        - (tls_ca_regenerate | default(false) | bool) or (tls_cert_regenerate | default(false) | bool)
+        - target_shard | default('all') != 'all'
       tags: always
 
     - name: "[Prepare] Set maintenance variable"
@@ -85,11 +111,11 @@
     - name: The Patroni cluster is unhealthy
       ansible.builtin.fail:
         msg: >
-          No healthy leader node detected in cluster '{{ patroni_cluster_name | default('postgres-cluster') }}'.
+          No healthy leader node detected in cluster '{{ patroni_scope }}'.
           Please ensure the cluster is up and node responds on REST API port ({{ patroni_restapi_port | default('8008') }}).
       when:
-        - inventory_hostname == groups['postgres_cluster'][0]
-        - (groups.get('postgres_cluster', [])
+        - inventory_hostname == patroni_shard_hosts[0]
+        - (patroni_shard_hosts
             | map('extract', hostvars)
             | selectattr('patroni_leader_result.status', 'defined')
             | selectattr('patroni_leader_result.status', 'equalto', 200)
@@ -110,8 +136,8 @@
         name: "{{ item }}"
         groups: primary
         postgresql_exists: true
-      when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 200
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       check_mode: false
       tags: always
@@ -121,16 +147,25 @@
         name: "{{ item }}"
         groups: secondary
         postgresql_exists: true
-      when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 503
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       check_mode: false
+      tags: always
+
+    - name: Require all PgDog routers before applying shared configuration
+      ansible.builtin.fail:
+        msg: All PgDog hosts must have a responding Patroni API before publishing shared configuration.
+      when:
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+        - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length > 0
       tags: always
 
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
         msg:
-          - "Cluster Name: {{ patroni_cluster_name | default('postgres-cluster') }}"
+          - "Cluster Name: {{ patroni_scope }}"
           - "Cluster Leader: {{ ansible_hostname }}"
       when: inventory_hostname in groups['primary'] | default([])
       tags: always
@@ -147,13 +182,22 @@
       tags: always
 
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
-  hosts: "primary:secondary"
+  hosts: "primary:secondary:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
   pre_tasks:
+    - name: Use a certificate source on the selected shard
+      ansible.builtin.set_fact:
+        tls_source_host: "{{ patroni_bootstrap_host }}"
+      when:
+        - not autobase_shards.explicit
+        - target_shard | default('all') != 'all'
+        - tls_source_host is undefined
+      tags: tls, tls_cert_generate, tls_cert_copy
+
     - block: # Ensure Postgres TLS certificates exist on all nodes
         - name: Generate Postgres TLS certificate
           ansible.builtin.import_role:
@@ -165,7 +209,9 @@
           ansible.builtin.import_role:
             name: vitabaks.autobase.tls_certificate
             tasks_from: copy
-      when: tls_cert_generate | default(true) | bool
+      when:
+        - tls_cert_generate | default(true) | bool
+        - not autobase_shards.explicit or target_shard | default('all') == 'all'
 
     - name: Build a firewall_ports_dynamic_var
       ansible.builtin.set_fact:
@@ -220,17 +266,19 @@
     - role: vitabaks.autobase.cron
 
     - role: vitabaks.autobase.vip_manager
-      when: not with_haproxy_load_balancing | default(false) | bool and
-        (cluster_vip is defined and cluster_vip | length > 0)
+      when:
+        - not pgdog_install | bool
+        - not with_haproxy_load_balancing | bool
+        - cluster_vip | length > 0
 
     - role: vitabaks.autobase.postgresql_users
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_databases
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_schemas
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_index_maintenance
 
@@ -252,7 +300,9 @@
     - name: Configure pgdog
       ansible.builtin.import_role:
         name: vitabaks.autobase.pgdog
-      when: pgdog_install | default(false) | bool
+      when:
+        - pgdog_install | default(false) | bool
+        - target_shard | default('all') == 'all'
 
     - name: Configure PgBouncer monitoring
       ansible.builtin.import_role:
@@ -264,7 +314,7 @@
         name: vitabaks.autobase.prometheus_exporters
 
 - name: config_pgcluster | Configure pgBackRest
-  hosts: pgbackrest:postgres_cluster
+  hosts: "pgbackrest:postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -298,7 +348,7 @@
   tags: patroni_conf
 
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster and info
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -321,11 +371,11 @@
       tags: always
   roles:
     - role: vitabaks.autobase.postgresql_extensions
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # after the extensions, so that privileges can be granted on their objects
     - role: vitabaks.autobase.postgresql_privs
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # finish (info)
     - role: vitabaks.autobase.deploy_finish
@@ -334,5 +384,6 @@
     - role: vitabaks.autobase.secrets
       when:
         - current_patroni_leader_result.status | default(0) == 200
+        - target_shard | default('all') == 'all'
         - secrets_provider | default('') | length > 0
       tags: secrets, postgresql_users

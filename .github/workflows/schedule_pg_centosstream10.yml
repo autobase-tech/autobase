@@ -25,8 +25,12 @@ jobs:
       - name: Install dependencies
         run: make bootstrap-dev
 
+      # Test the sharded (default) or the legacy unsharded topology at random.
+      - name: Choose the Molecule scenario
+        run: echo "MOLECULE_SCENARIO=$(shuf -n 1 -e default unsharded)" | tee -a "$GITHUB_ENV"
+
       - name: Run Molecule tests
-        run: make molecule-test
+        run: make molecule-test-scenario
         env:
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"

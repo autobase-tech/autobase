@@ -8,13 +8,6 @@
       - "Set 'pgbouncer_install: false' and 'with_haproxy_load_balancing: false' to use it."
   when: pgbouncer_install | bool or with_haproxy_load_balancing | bool
 
-- name: PgDog | Check the PostgreSQL version
-  ansible.builtin.fail:
-    msg: >-
-      PgDog {{ pgdog_version }} requires PostgreSQL 12 or newer for automatic role detection and replication lag monitoring.
-      Configured: {{ postgresql_version }}.
-  when: postgresql_version | int < 12
-
 - name: PgDog | Check the architecture
   ansible.builtin.fail:
     msg: "PgDog provides no binaries for {{ ansible_architecture }}. Supported: x86_64, aarch64."
@@ -63,6 +56,35 @@
   loop_control:
     label: "{{ item.name }}"
 
+- name: PgDog | Validate sharded table routing rules
+  ansible.builtin.assert:
+    that:
+      - item is mapping
+      - item.database in (pgdog_pools | map(attribute='name') | list + postgresql_databases | default([]) | map(attribute='db') | list)
+      - item.column is string and item.column | length > 0
+      - item.data_type in ['bigint', 'uuid', 'varchar']
+      - item.keys() | difference(['database', 'schema', 'name', 'column', 'data_type']) | length == 0
+    fail_msg: >-
+      Invalid PgDog sharded table routing rule: {{ item }}.
+      Ensure that the database is defined in pgdog_pools or
+      postgresql_databases and that all routing parameters are valid.
+    quiet: true
+  loop: "{{ pgdog_sharded_tables }}"
+  loop_control:
+    label: "{{ item.database | default('') }}.{{ item.name | default('*') }}"
+
+- name: PgDog | Reserve backend routing fields for the inventory
+  ansible.builtin.fail:
+    msg: "PgDog pool '{{ item.name }}' cannot override routing fields: {{ overridden_routing_fields | sort | join(', ') }}."
+  loop: "{{ pgdog_pools }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    overridden_routing_fields: "{{ item.pool_parameters | default({}, true) | intersect(['shard', 'role', 'host', 'port', 'name', 'database_name']) }}"
+  when:
+    - shard_id is defined
+    - overridden_routing_fields | length > 0
+
 - name: PgDog | Get max_connections
   ansible.builtin.import_tasks: max_connections.yml
 
@@ -81,16 +103,13 @@
           * (pgdog_default_pool_size | int)
         ) * (groups['postgres_cluster'] | length)
       }}
-  when: inventory_hostname == groups['master'][0]
 
 - name: PgDog | Show total pool_size
   ansible.builtin.debug:
     var: pgdog_total_pool_size
-  when: inventory_hostname == groups['master'][0]
 
 - name: PgDog | Failed when pgdog_total_pool_size > max_connections
   ansible.builtin.fail:
     msg: "pgdog_total_pool_size: {{ pgdog_total_pool_size }} > max_connections: {{ max_connections }}. Need change settings"
   when:
-    - inventory_hostname == groups['master'][0]
     - pgdog_total_pool_size | int > max_connections | default(100) | int

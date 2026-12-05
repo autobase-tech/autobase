@@ -1,11 +1,24 @@
 ---
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+
 - name: vitabaks.autobase.update_pgcluster | Update PostgreSQL Cluster
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   gather_facts: true
   become: true
   become_method: sudo
   any_errors_fatal: true
   tasks:
+    - name: Keep the shared pgBackRest repository and all shards on the same version
+      ansible.builtin.fail:
+        msg: Run target=system for all shards when updating a shared pgBackRest repository.
+      when:
+        - autobase_shards.explicit
+        - groups.get('pgbackrest', []) | length > 0
+        - target | default('postgres') == 'system'
+        - target_shard | default('all') != 'all'
+      tags: always
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -43,14 +56,14 @@
     - name: The Patroni cluster is unhealthy
       ansible.builtin.fail:
         msg: >
-          No healthy leader node detected in cluster '{{ patroni_cluster_name | default('postgres-cluster') }}'.
+          No healthy leader node detected in cluster '{{ patroni_scope }}'.
           Please ensure the cluster is up and node responds on REST API port ({{ patroni_restapi_port | default('8008') }}).
       when:
-        - inventory_hostname == groups['postgres_cluster'][0]
-        - (hostvars
-            | dict2items
-            | selectattr('value.patroni_leader_result.status', 'defined')
-            | selectattr('value.patroni_leader_result.status', 'equalto', 200)
+        - inventory_hostname == patroni_shard_hosts[0]
+        - (patroni_shard_hosts
+            | map('extract', hostvars)
+            | selectattr('patroni_leader_result.status', 'defined')
+            | selectattr('patroni_leader_result.status', 'equalto', 200)
             | list | length) == 0
       tags: always
 
@@ -58,8 +71,8 @@
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: primary
-      when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 200
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       tags: always
 
@@ -67,15 +80,25 @@
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: secondary
-      when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 503
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
+      tags: always
+
+    - name: Require all PostgreSQL nodes before upgrading a shared pgBackRest repository
+      ansible.builtin.fail:
+        msg: All PostgreSQL nodes must be ready before updating a shared pgBackRest repository.
+      when:
+        - autobase_shards.explicit
+        - groups.get('pgbackrest', []) | length > 0
+        - target | default('postgres') == 'system'
+        - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length > 0
       tags: always
 
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
         msg:
-          - "Cluster Name: {{ patroni_cluster_name | default('postgres-cluster') }}"
+          - "Cluster Name: {{ patroni_scope }}"
           - "Cluster Leader: {{ ansible_hostname }}"
       when: inventory_hostname in groups['primary'] | default([])
       tags: always
@@ -97,7 +120,7 @@
       tags: always
 
 - name: "(1/4) PRE-UPDATE: Perform pre-update tasks"
-  hosts: "primary:secondary"
+  hosts: "primary:secondary:&autobase_{{ target_shard | default('all') }}"
   gather_facts: true
   become: true
   become_user: postgres
@@ -128,7 +151,7 @@
     - pre-checks
 
 - name: "(2/4) UPDATE: Secondary"
-  hosts: secondary
+  hosts: "secondary:&autobase_{{ target_shard | default('all') }}"
   serial: 1 # update replicas one by one
   gather_facts: true
   become: true
@@ -190,19 +213,22 @@
     - update-secondary
 
 - name: "(3/4) UPDATE: Primary"
-  hosts: primary
+  hosts: "primary:&autobase_{{ target_shard | default('all') }}"
+  serial: 1
   gather_facts: true
   become: true
   become_method: sudo
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  roles:
+    - vitabaks.autobase.common
   tasks:
     - name: "Switchover Patroni leader role"
       ansible.builtin.include_role:
         name: vitabaks.autobase.patroni
         tasks_from: switchover
       when:
-        - groups['postgres_cluster'] | length > 1
+        - patroni_shard_hosts | length > 1
         - target | default('postgres') != 'pgdog'
 
     - name: Stop read-only traffic
@@ -259,11 +285,13 @@
     - update-primary
 
 - name: "(4/4) POST-UPDATE: Update extensions"
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   gather_facts: true
   become: true
   become_user: postgres
   any_errors_fatal: true
+  roles:
+    - vitabaks.autobase.common
   tasks:
     - name: Update extensions
       ansible.builtin.include_role:
@@ -273,64 +301,60 @@
         - update_extensions | default(true) | bool
         - target | default('postgres') != 'pgdog'
 
-    # finish (info)
-    - name: Check for any update failure
-      run_once: true # noqa run-once
-      ansible.builtin.set_fact:
-        any_update_failed: "{{ any_update_failed | default(false) or
-          hostvars[item].update_postgres_failed | default(false) or
-          hostvars[item].update_patroni_failed | default(false) or
-          hostvars[item].update_system_failed | default(false) }}"
-      loop: "{{ groups['postgres_cluster'] }}"
+    - name: Report Patroni state and PostgreSQL version for each selected shard
+      when: inventory_hostname == (patroni_shard_hosts | select('in', ansible_play_hosts) | first)
+      block:
+        - name: Check for update failures in this shard
+          ansible.builtin.set_fact:
+            any_update_failed: "{{ any_update_failed | default(false) or
+              hostvars[item].update_postgres_failed | default(false) or
+              hostvars[item].update_patroni_failed | default(false) or
+              hostvars[item].update_system_failed | default(false) }}"
+          loop: "{{ patroni_shard_hosts }}"
 
-    - name: Check the Patroni cluster state
-      run_once: true # noqa run-once
-      become: true
-      become_user: postgres
-      ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
-      register: patronictl_result
-      changed_when: false
-      check_mode: false
-      environment:
-        PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
+        - name: Check the Patroni cluster state
+          become: true
+          become_user: postgres
+          ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
+          register: patronictl_result
+          changed_when: false
+          check_mode: false
+          environment:
+            PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
 
-    - name: Check the current PostgreSQL version
-      run_once: true # noqa run-once
-      ansible.builtin.command: >
-        psql -h 127.0.0.1
-        -p {{ postgresql_port | default(5432) }}
-        -U {{ patroni_superuser_username | default('postgres') }}
-        -d postgres
-        -tAXc "select current_setting('server_version')"
-      environment:
-        PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-      register: postgres_version
-      changed_when: false
-      check_mode: false
+        - name: Check the current PostgreSQL version
+          ansible.builtin.command: >
+            psql -h 127.0.0.1
+            -p {{ postgresql_port | default(5432) }}
+            -U {{ patroni_superuser_username | default('postgres') }}
+            -d postgres
+            -tAXc "select current_setting('server_version')"
+          environment:
+            PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+          register: postgres_version
+          changed_when: false
+          check_mode: false
 
-    - name: List the Patroni cluster members
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg: "{{ patronictl_result.stdout_lines }}"
-      when: patronictl_result.stdout_lines is defined
+        - name: List the Patroni cluster members
+          ansible.builtin.debug:
+            msg: "{{ patronictl_result.stdout_lines }}"
+          when: patronictl_result.stdout_lines is defined
 
-    # if there are no update errors
-    - name: Update completed
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg:
-          - "PostgreSQL Cluster update completed."
-          - "Current version: {{ postgres_version.stdout }}"
-      when: not any_update_failed
+        # if there are no update errors
+        - name: Update completed
+          ansible.builtin.debug:
+            msg:
+              - "PostgreSQL cluster '{{ patroni_scope }}' update completed."
+              - "Current version: {{ postgres_version.stdout }}"
+          when: not any_update_failed
 
-    # if there were errors during the update
-    - name: Update completed with error
-      run_once: true # noqa run-once
-      ansible.builtin.debug:
-        msg:
-          - "Update of PostgreSQL Cluster completed with errors. Check the Ansible log."
-          - "Current version: {{ postgres_version.stdout }}"
-      when: any_update_failed
+        # if there were errors during the update
+        - name: Update completed with error
+          ansible.builtin.debug:
+            msg:
+              - "PostgreSQL cluster '{{ patroni_scope }}' update completed with errors. Check the Ansible log."
+              - "Current version: {{ postgres_version.stdout }}"
+          when: any_update_failed
   tags:
     - update
     - update-extensions
