@@ -130,28 +130,36 @@ To move an existing unsharded workload to multiple shards, deploy a separate sha
 
 ## Application compatibility
 
-Use an equality filter on the sharding key to route an `UPDATE` or `DELETE` to one shard. When PgDog cannot extract a sharding key from the query, it sends the statement to all shards. [PgDog query routing](https://docs.pgdog.dev/features/sharding/supported-queries/#update-and-delete)
+The application connects to PgDog with its usual PostgreSQL driver. PgDog uses the sharding key in each query to find the shard. In the example above, an `INSERT` into `orders` supplies `user_id`. To look up, update, or delete one order, use `WHERE user_id = $1 AND id = $2`. If PgDog cannot extract a sharding key from an `UPDATE` or `DELETE` filter, it sends the statement to all shards. [PgDog query routing](https://docs.pgdog.dev/features/sharding/supported-queries/#update-and-delete)
 
-### Sharding keys and IDs
+**The defaults are enough for single-row inserts and updates or deletes that target one shard.** Supply the sharding key, keep it unchanged, and keep each write transaction on one shard. For example, a user and their orders can be created in the same transaction because `users.id` and `orders.user_id` route to the same shard.
 
-- **Local IDs.** Ordinary `SERIAL` and identity sequences run independently on each shard. They work for `orders.id` when the `INSERT` supplies `orders.user_id` for routing and IDs only need to be unique within a shard.
-- **Cluster-wide IDs.** Generate them in the application or use a shard-aware default such as `pgdog.next_id_seq` or `pgdog.next_uuid_auto`. When PostgreSQL generates the sharding key itself, the value must route back to the shard that created it. To install PgDog's functions, configure a `schema_admin` user in `pgdog_users` and run `pgdog setup` for the pool. [Sharded sequences](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#sharded-sequences) · [Schema manager](https://docs.pgdog.dev/features/sharding/schema_management/manager/)
-- **Changing a sharding key.** Set `enabled: true` and `shard_key: rewrite` in `pgdog_rewrite_parameters` to allow PgDog to move one row per statement. Use an explicit transaction with two-phase commit (2PC) enabled. [Cross-shard UPDATE](https://docs.pgdog.dev/features/sharding/cross-shard-queries/update/#sharding-key-updates)
+| What the application does | What to configure |
+| --- | --- |
+| Inserts a row without its sharding key, such as a new user without `users.id` | Set up a [sharded sequence](#generated-ids) in PostgreSQL or enable `primary_key: rewrite` for supported `BIGINT` keys |
+| Needs a write to succeed or fail as a whole across multiple shards | [Enable two-phase commit (2PC)](#writes-across-shards). For supported writes outside an explicit transaction, set `two_phase_commit_auto: true` |
+| Inserts rows for several shards in one `INSERT ... VALUES` | Set `split_inserts: rewrite` and run the batch in an explicit transaction. Enable 2PC if the batch must commit as a whole. [Cross-shard inserts](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#multiple-tuples) |
+| Changes a row's sharding key | Set `shard_key: rewrite`, enable 2PC, and use an explicit transaction. Update one row per statement. [Changing a sharding key](https://docs.pgdog.dev/features/sharding/cross-shard-queries/update/#sharding-key-updates) |
 
-### PgDog-generated primary keys
+Put the `rewrite` options in `pgdog_rewrite_parameters` and set `enabled: true` in the same mapping. Put the 2PC options in `pgdog_general_parameters`. Both features are opt-in.
 
-Set `enabled: true` and `primary_key: rewrite` in `pgdog_rewrite_parameters` to let PgDog supply missing `BIGINT` keys and replace explicit `DEFAULT` values. Use `rewrite_omni` to restrict generation to omnisharded tables. Check `INSERT ... DEFAULT VALUES` and inserts into identity columns before enabling the rewrite. Explicit values for `GENERATED ALWAYS AS IDENTITY` require `OVERRIDING SYSTEM VALUE` to be stored. [Rewrite engine](https://docs.pgdog.dev/configuration/pgdog.toml/rewrite/#primary_key) · [PostgreSQL INSERT](https://www.postgresql.org/docs/18/sql-insert.html)
+### Generated IDs
 
-Autobase assigns and preserves each router's `NODE_ID` in `node-id.env` under `pgdog_conf_dir` (`/etc/pgdog` by default). Use the complete inventory and stop a router before removing it so its ID can be reused. Verify the active ID with `SHOW INSTANCE_ID` in each router's admin database. [PgDog ID generator](https://docs.pgdog.dev/features/sharding/unique-ids/)
+Ordinary `SERIAL` and identity sequences are local to each shard. They work for `orders.id` if it only needs to be unique within a shard and queries use `orders.user_id` for routing. If PostgreSQL generates the sharding key itself, as with `users.id`, the generated key must route back to the shard that created it.
 
-Keep router clocks synchronized and use the same generator settings on every router. The standard generator supports 1024 routers and the compact generator supports 64. Restart PgDog after changing generator settings. Switching from `standard` to `compact` on existing data can cause ID collisions. [Compact IDs](https://docs.pgdog.dev/features/sharding/unique-ids/#compact-ids)
+- **Generate the key in PostgreSQL.** Use a shard-aware default such as `pgdog.next_id_seq` or `pgdog.next_uuid_auto`. To install the functions, configure a `schema_admin` user in `pgdog_users` and run `pgdog setup` for the pool. [Sharded sequences](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#sharded-sequences) · [Schema manager](https://docs.pgdog.dev/features/sharding/schema_management/manager/)
+- **Generate the key in PgDog.** Use `primary_key: rewrite` to fill in missing `BIGINT` primary keys or replace explicit `DEFAULT` values. Use `rewrite_omni` to limit the rewrite to tables replicated to every shard. Test `INSERT ... DEFAULT VALUES` and inserts into identity columns before enabling it. An explicit value for `GENERATED ALWAYS AS IDENTITY` requires `OVERRIDING SYSTEM VALUE`. [Rewrite engine](https://docs.pgdog.dev/configuration/pgdog.toml/rewrite/#primary_key) · [PostgreSQL INSERT](https://www.postgresql.org/docs/18/sql-insert.html)
 
-### Cross-shard writes with two-phase commit
+For PgDog-generated keys, Autobase saves a stable `NODE_ID` per router in `node-id.env` under `pgdog_conf_dir` (`/etc/pgdog` by default). Use the complete inventory and stop a router before removing it so its ID can be reused. Verify the ID with `SHOW INSTANCE_ID` in the router's admin database. [PgDog ID generator](https://docs.pgdog.dev/features/sharding/unique-ids/)
 
-1. **Enable batch routing if needed.** Set `enabled: true` and `split_inserts: rewrite` in `pgdog_rewrite_parameters` for supported `INSERT ... VALUES` batches. Use an explicit transaction or enable `two_phase_commit_auto` in `pgdog_general_parameters` for eligible autocommit statements. [Cross-shard INSERT](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#multiple-tuples) · [Automatic 2PC](https://docs.pgdog.dev/features/sharding/2pc/#automatic-2pc)
-2. **Configure recovery.** List application users and their pools in `pgdog_users` and set `pgdog_passthrough_auth: disabled` so the pools exist at startup. Set `two_phase_commit_wal_dir` in `pgdog_general_parameters` to a persistent local directory writable by `postgres` on each router. Restart PgDog after applying the configuration and test recovery. [PgDog crash recovery](https://docs.pgdog.dev/features/sharding/2pc/crash-recovery/)
+Keep clocks synchronized and use the same generator settings on every router. Restart PgDog after changing generator settings. The standard generator supports 1024 routers and the compact generator supports 64. Switching from `standard` to `compact` on existing data can cause ID collisions. [Compact IDs](https://docs.pgdog.dev/features/sharding/unique-ids/#compact-ids)
 
-Other sessions can see partial results while the shards commit. [PgDog consistency guarantees](https://docs.pgdog.dev/features/sharding/2pc/#consistency-guarantees)
+### Writes across shards
+
+Writes to tables replicated to every shard also count as cross-shard writes. Enable two-phase commit when these writes must commit as a single transaction. Other sessions can still see partial results while the shards commit. [PgDog consistency guarantees](https://docs.pgdog.dev/features/sharding/2pc/#consistency-guarantees)
+
+1. Set `two_phase_commit: true` in `pgdog_general_parameters`. For supported writes issued without `BEGIN`, also set `two_phase_commit_auto: true`. Verify that `SHOW max_prepared_transactions` returns a positive value on every shard after applying the configuration. This PostgreSQL setting takes effect after a restart. [Automatic 2PC](https://docs.pgdog.dev/features/sharding/2pc/#automatic-2pc)
+2. Set `pgdog_passthrough_auth: disabled` and list the application users, pools, and credentials in `pgdog_users` so the pools exist when PgDog starts. Set `two_phase_commit_wal_dir` in `pgdog_general_parameters` to a persistent local directory writable by `postgres` on each router. Restart PgDog and test recovery before using 2PC in production. [PgDog crash recovery](https://docs.pgdog.dev/features/sharding/2pc/crash-recovery/)
 
 ### Schema migrations
 
