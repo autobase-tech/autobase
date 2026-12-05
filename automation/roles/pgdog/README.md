@@ -49,7 +49,7 @@ pgdog_sharded_tables:
     data_type: bigint
 ```
 
-Use the same sharding key types on each shard. Coordinate sequences if IDs must be globally unique. PgDog may route a query to multiple shards when it cannot identify the relevant sharding key. [PgDog sharded tables](https://docs.pgdog.dev/configuration/pgdog.toml/sharded_tables/) · [Supported SQL](https://docs.pgdog.dev/features/sharding/supported-queries/)
+Use the same sharding key types on each shard. PgDog may route a query to multiple shards when it cannot identify the relevant key. [PgDog sharded tables](https://docs.pgdog.dev/configuration/pgdog.toml/sharded_tables/) · [Supported SQL](https://docs.pgdog.dev/features/sharding/supported-queries/)
 
 The shard set is fixed at deployment. Autobase checks the stored cluster name, local shard ID, and full shard set when deploying or publishing configuration. To change the number of shards, provision a separate target cluster and redistribute the data. [PgDog discussion on adding shards](https://github.com/pgdogdev/pgdog/issues/828)
 
@@ -128,6 +128,36 @@ Run `config_pgcluster.yml -e pgbouncer_disable=true` during a maintenance window
 
 To move an existing unsharded workload to multiple shards, deploy a separate sharded cluster and migrate the data.
 
+## Application compatibility
+
+Use an equality filter on the sharding key to route an `UPDATE` or `DELETE` to one shard. When PgDog cannot extract a sharding key from the query, it sends the statement to all shards. [PgDog query routing](https://docs.pgdog.dev/features/sharding/supported-queries/#update-and-delete)
+
+### Sharding keys and IDs
+
+- **Local IDs.** Ordinary `SERIAL` and identity sequences run independently on each shard. They work for `orders.id` when the `INSERT` supplies `orders.user_id` for routing and IDs only need to be unique within a shard.
+- **Cluster-wide IDs.** Generate them in the application or use a shard-aware default such as `pgdog.next_id_seq` or `pgdog.next_uuid_auto`. When PostgreSQL generates the sharding key itself, the value must route back to the shard that created it. To install PgDog's functions, configure a `schema_admin` user in `pgdog_users` and run `pgdog setup` for the pool. [Sharded sequences](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#sharded-sequences) · [Schema manager](https://docs.pgdog.dev/features/sharding/schema_management/manager/)
+- **Changing a sharding key.** Set `enabled: true` and `shard_key: rewrite` in `pgdog_rewrite_parameters` to allow PgDog to move one row per statement. Use an explicit transaction with two-phase commit (2PC) enabled. [Cross-shard UPDATE](https://docs.pgdog.dev/features/sharding/cross-shard-queries/update/#sharding-key-updates)
+
+### PgDog-generated primary keys
+
+Set `enabled: true` and `primary_key: rewrite` in `pgdog_rewrite_parameters` to let PgDog supply missing `BIGINT` keys and replace explicit `DEFAULT` values. Use `rewrite_omni` to restrict generation to omnisharded tables. Check `INSERT ... DEFAULT VALUES` and inserts into identity columns before enabling the rewrite. Explicit values for `GENERATED ALWAYS AS IDENTITY` require `OVERRIDING SYSTEM VALUE` to be stored. [Rewrite engine](https://docs.pgdog.dev/configuration/pgdog.toml/rewrite/#primary_key) · [PostgreSQL INSERT](https://www.postgresql.org/docs/18/sql-insert.html)
+
+Autobase assigns and preserves each router's `NODE_ID` in `node-id.env` under `pgdog_conf_dir` (`/etc/pgdog` by default). Use the complete inventory and stop a router before removing it so its ID can be reused. Verify the active ID with `SHOW INSTANCE_ID` in each router's admin database. [PgDog ID generator](https://docs.pgdog.dev/features/sharding/unique-ids/)
+
+Keep router clocks synchronized and use the same generator settings on every router. The standard generator supports 1024 routers and the compact generator supports 64. Restart PgDog after changing generator settings. Switching from `standard` to `compact` on existing data can cause ID collisions. [Compact IDs](https://docs.pgdog.dev/features/sharding/unique-ids/#compact-ids)
+
+### Cross-shard writes with two-phase commit
+
+1. **Enable batch routing if needed.** Set `enabled: true` and `split_inserts: rewrite` in `pgdog_rewrite_parameters` for supported `INSERT ... VALUES` batches. Use an explicit transaction or enable `two_phase_commit_auto` in `pgdog_general_parameters` for eligible autocommit statements. [Cross-shard INSERT](https://docs.pgdog.dev/features/sharding/cross-shard-queries/insert/#multiple-tuples) · [Automatic 2PC](https://docs.pgdog.dev/features/sharding/2pc/#automatic-2pc)
+2. **Configure recovery.** List application users and their pools in `pgdog_users` and set `pgdog_passthrough_auth: disabled` so the pools exist at startup. Set `two_phase_commit_wal_dir` in `pgdog_general_parameters` to a persistent local directory writable by `postgres` on each router. Restart PgDog after applying the configuration and test recovery. [PgDog crash recovery](https://docs.pgdog.dev/features/sharding/2pc/crash-recovery/)
+
+Other sessions can see partial results while the shards commit. [PgDog consistency guarantees](https://docs.pgdog.dev/features/sharding/2pc/#consistency-guarantees)
+
+### Schema migrations
+
+- PgDog broadcasts supported DDL to all shards. Use an explicit transaction with 2PC for transactional DDL. Run `CREATE INDEX CONCURRENTLY` outside a transaction on each shard primary and verify each index is valid. [Cross-shard DDL](https://docs.pgdog.dev/features/sharding/cross-shard-queries/ddl/)
+- In PgDog Open Source, `reload_schema_on_ddl` refreshes the cache only on the router that detects the DDL. After a migration, connect directly to each router and run `RELOAD` in its admin database before the application uses the new schema. [PgDog setting](https://docs.pgdog.dev/configuration/pgdog.toml/general/#reload_schema_on_ddl) · [Schema cache](https://docs.pgdog.dev/features/sharding/schema_management/cache/#migrations)
+
 ## Differences from PgBouncer and HAProxy
 
 | Topic | PgBouncer and HAProxy | PgDog |
@@ -160,7 +190,8 @@ The variables are defined in [`roles/common/defaults/main.yml`](../common/defaul
 | `pgdog_listen_addr` | `"0.0.0.0"` | IP address for PgDog to bind to |
 | `pgdog_listen_port` | `6432` | Port for PgDog to listen on |
 | `pgdog_workers` | `vCPUs * 2` | Number of threads |
-| `pgdog_general_parameters` | `{}` | Any other option of the [`[general]`](https://docs.pgdog.dev/configuration/pgdog.toml/general/) section |
+| `pgdog_general_parameters` | see defaults | Additional options of the [`[general]`](https://docs.pgdog.dev/configuration/pgdog.toml/general/) section |
+| `pgdog_rewrite_parameters` | see defaults | Options of the [`[rewrite]`](https://docs.pgdog.dev/configuration/pgdog.toml/rewrite/) section |
 
 ### Pooling and load balancing
 
@@ -236,6 +267,8 @@ Connect to the admin database to inspect a running instance.
 ```bash
 psql -h 127.0.0.1 -p 6432 -U admin -d admin -c "SHOW REPLICATION" -c "SHOW POOLS"
 ```
+
+To inspect routing with `EXPLAIN`, set `pgdog_general_parameters: {expanded_explain: true}`. PgDog adds its routing decision to the PostgreSQL plan, which can affect tools that expect the standard output. [PgDog EXPLAIN](https://docs.pgdog.dev/features/sharding/explain/)
 
 ## Tags
 

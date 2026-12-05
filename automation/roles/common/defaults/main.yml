@@ -265,7 +265,7 @@ postgresql_parameters:
   - { option: "ssl_ca_file", value: "{{ tls_dir }}/{{ tls_ca_cert }}" }
   - { option: "ssl_min_protocol_version", value: "TLSv1.2" }
   - { option: "max_locks_per_transaction", value: "512" }
-  - { option: "max_prepared_transactions", value: "0" }
+  - { option: "max_prepared_transactions", value: "{{ '1000' if pgdog_install | bool and pgdog_general_parameters.two_phase_commit | default(false) | bool else '0' }}" }
   - { option: "huge_pages", value: "try" } # "vm.nr_hugepages" is auto-configured for shared_buffers >= 8GB (if huge_pages_auto_conf is true)
   - { option: "shared_buffers", value: "{{ (ansible_memtotal_mb * 0.25) | int }}MB" } # by default, 25% of RAM
   - { option: "effective_cache_size", value: "{{ (ansible_memtotal_mb * 0.75) | int }}MB" } # by default, 75% of RAM
@@ -503,7 +503,18 @@ pgdog_tls_verify: "{{ 'verify_ca' if tls_cert_generate | bool else 'prefer' }}" 
 pgdog_healthcheck_port: "" # enable the HTTP health check for external load balancers on this port
 pgdog_openmetrics_port: "{{ '9090' if prometheus_exporters_install | bool else '' }}" # enable the OpenMetrics (Prometheus) endpoint on this port
 pgdog_openmetrics_namespace: "pgdog_" # prefix of the metric names (PgDog has none by default), or "" for none
-pgdog_general_parameters: {} # any other option of the [general] section, for example: { query_timeout: 60000 }
+# Additional [general] options.
+pgdog_general_parameters: {}
+#  two_phase_commit: true
+#  two_phase_commit_auto: true
+#  expanded_explain: true
+
+# [rewrite] options for sharded pools.
+pgdog_rewrite_parameters: {}
+#  enabled: true
+#  split_inserts: "rewrite"
+#  primary_key: "rewrite"
+#  shard_key: "rewrite"
 
 # PgDog has no wildcard for databases, like the "*" of PgBouncer: it serves only the databases it is configured with.
 # All the 'postgresql_databases' are added automatically. Use this list to add others, or to change their settings.

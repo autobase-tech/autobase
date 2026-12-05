@@ -11,6 +11,17 @@
     mode: "0750"
   tags: pgdog_conf, pgdog
 
+- name: Assign stable PgDog node IDs for primary key generation
+  ansible.builtin.include_tasks:
+    file: node_id.yml
+    apply:
+      tags: [pgdog_conf, pgdog]
+  when:
+    - not ansible_check_mode
+    - pgdog_rewrite_parameters.enabled | default(false) | bool
+    - pgdog_rewrite_parameters.primary_key | default('ignore') in ['rewrite', 'rewrite_omni']
+  tags: pgdog_conf, pgdog
+
 - name: Update users.toml
   ansible.builtin.template:
     src: templates/users.toml.j2

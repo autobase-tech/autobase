@@ -49,6 +49,13 @@ openmetrics_namespace = {{ pgdog_openmetrics_namespace | to_json }}
 {% for key, value in pgdog_general_parameters | default({}) | dictsort %}
 {{ key }} = {{ value | to_json }}
 {% endfor %}
+{% if pgdog_rewrite_parameters | default({}) %}
+
+[rewrite]
+{%   for key, value in pgdog_rewrite_parameters | dictsort %}
+{{ key }} = {{ value | to_json }}
+{%   endfor %}
+{% endif %}
 
 [admin]
 user = {{ pgdog_admin_username | to_json }}

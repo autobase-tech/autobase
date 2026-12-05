@@ -1,0 +1,145 @@
+---
+# A run can configure only new replicas, but every router in the inventory reserves its ID.
+- name: Reserve node IDs across the PgDog routers
+  run_once: true # noqa run-once
+  vars:
+    pgdog_node_id_hosts: "{{ pgdog_hosts | default(groups['postgres_cluster']) | sort }}"
+    pgdog_node_id_file: "{{ hostvars[router].pgdog_conf_dir | default(pgdog_conf_dir) }}/node-id.env"
+    pgdog_node_id_lock: /run/lock/autobase-pgdog-node-id
+    pgdog_router_settings: >-
+      {{ pgdog_node_id_hosts | map('extract', hostvars, 'pgdog_general_parameters')
+         | map('default', {}) | list }}
+    pgdog_id_formats: "{{ pgdog_router_settings | map(attribute='unique_id_function', default='standard') | unique | list }}"
+    pgdog_node_id_limit: "{{ 63 if pgdog_id_formats == ['compact'] else 1023 }}"
+  block:
+    - name: Require consistent PgDog ID generator settings
+      ansible.builtin.fail:
+        msg: Use the same unique_id_function and unique_id_min on all PgDog routers.
+      when: >-
+        pgdog_id_formats | length > 1 or
+        pgdog_router_settings | map(attribute='unique_id_min', default=0) | unique | list | length > 1
+
+    # Lock every router so that provisioning runs with overlapping inventories cannot allocate concurrently.
+    - name: Lock PgDog node ID allocation
+      ansible.builtin.command:
+        argv: [mkdir, "{{ pgdog_node_id_lock }}"]
+      changed_when: false
+      delegate_to: "{{ router }}"
+      loop: "{{ pgdog_node_id_hosts }}"
+      loop_control:
+        loop_var: router
+      register: pgdog_node_id_locks
+      ignore_unreachable: true
+
+    - name: Require all routers for node ID allocation
+      ansible.builtin.fail:
+        msg: Could not reserve PgDog node IDs. Ensure all PgDog routers in the inventory are reachable.
+      when: pgdog_node_id_locks.results | rejectattr('rc', 'defined') | list | length > 0
+
+    # Exit 3 identifies an unconfigured router. A configured router with a missing ID must not be renumbered.
+    - name: Read existing PgDog node IDs
+      ansible.builtin.shell:
+        cmd: |
+          node_id_file={{ pgdog_node_id_file | quote }}
+          drop_in=/etc/systemd/system/pgdog.service.d/10-autobase-node-id.conf
+          if [ -f "$node_id_file" ]; then
+            exec cat -- "$node_id_file"
+          fi
+          if [ -e "$node_id_file" ] || [ -L "$node_id_file" ]; then
+            printf '%s\n' "Expected a regular file at $node_id_file" >&2
+            exit 1
+          fi
+          if [ -e "$drop_in" ] || [ -L "$drop_in" ]; then
+            printf '%s\n' "Restore the saved PgDog node ID at $node_id_file" >&2
+            exit 1
+          fi
+          exit 3
+        strip_empty_ends: false
+      changed_when: false
+      failed_when: pgdog_node_id_files.rc not in [0, 3]
+      delegate_to: "{{ router }}"
+      loop: "{{ pgdog_node_id_hosts }}"
+      loop_control:
+        loop_var: router
+      register: pgdog_node_id_files
+      ignore_unreachable: true
+
+    - name: Require readable PgDog node IDs
+      ansible.builtin.fail:
+        msg: Could not read the saved node IDs on all PgDog routers.
+      when: pgdog_node_id_files.results | rejectattr('rc', 'defined') | list | length > 0
+
+    - name: Plan PgDog node ID assignments
+      ansible.builtin.set_fact:
+        pgdog_node_id_assignments: >-
+          {{ pgdog_node_id_hosts | vitabaks.autobase.pgdog_node_ids(pgdog_saved_node_ids, pgdog_node_id_limit | int) }}
+      vars:
+        pgdog_configured_routers: "{{ pgdog_node_id_files.results | selectattr('rc', 'equalto', 0) | list }}"
+        pgdog_saved_node_ids: >-
+          {{ dict(pgdog_configured_routers | map(attribute='router') | zip(pgdog_configured_routers | map(attribute='stdout'))) }}
+
+    - name: Save newly assigned PgDog node IDs
+      ansible.builtin.copy:
+        content: "NODE_ID={{ pgdog_node_id_assignments[router] }}\n"
+        dest: "{{ pgdog_node_id_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+        force: false
+      delegate_to: "{{ router }}"
+      loop: "{{ pgdog_node_id_files.results | selectattr('rc', 'equalto', 3) | map(attribute='router') | list }}"
+      loop_control:
+        loop_var: router
+      register: pgdog_node_id_writes
+      ignore_unreachable: true
+
+    - name: Require all new PgDog node IDs to be saved
+      ansible.builtin.fail:
+        msg: Could not save the new node IDs on all PgDog routers.
+      when: pgdog_node_id_writes.results | selectattr('unreachable', 'defined') | selectattr('unreachable') | list | length > 0
+
+  always:
+    - name: Unlock PgDog node ID allocation
+      ansible.builtin.command:
+        argv: [rmdir, "{{ pgdog_node_id_lock }}"]
+      changed_when: false
+      delegate_to: "{{ item.router }}"
+      loop: "{{ pgdog_node_id_locks.results | default([]) }}"
+      loop_control:
+        label: "{{ item.router }}"
+      when: item.rc | default(1) == 0
+
+- name: Ensure the PgDog systemd drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/pgdog.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Load the saved node ID at PgDog startup
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      EnvironmentFile={{ pgdog_conf_dir }}/node-id.env
+    dest: /etc/systemd/system/pgdog.service.d/10-autobase-node-id.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: pgdog_node_id_drop_in
+  notify: restart pgdog
+
+# A failed configuration run can leave the drop-in on disk without running its restart handler.
+- name: Check whether PgDog has loaded the saved node ID
+  ansible.builtin.shell:
+    cmd: |
+      expected=$(cat -- {{ (pgdog_conf_dir ~ '/node-id.env') | quote }}) || exit 1
+      pid=$(systemctl show --property=MainPID --value pgdog.service) || exit 1
+      if [ -z "$pid" ] || [ "$pid" = 0 ] || ! grep -zFxq -- "$expected" "/proc/$pid/environ" 2>/dev/null; then
+        exit 3
+      fi
+  register: pgdog_node_id_runtime
+  changed_when: pgdog_node_id_runtime.rc == 3
+  failed_when: pgdog_node_id_runtime.rc not in [0, 3]
+  when: pgdog_node_id_drop_in is not changed
+  notify: restart pgdog
