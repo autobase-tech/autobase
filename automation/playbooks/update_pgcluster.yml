@@ -116,6 +116,13 @@
         name: vitabaks.autobase.update
         tasks_from: pre_checks
 
+    - name: Pin the package versions
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: present
+
     # This task updates the pgBackRest package on the backup server (Dedicated Repository Host).
     # It runs only if the 'pgbackrest' group is defined in the inventory and the update target is set to 'system'.
     - name: Update pgBackRest package (Dedicated Repository Host)
@@ -265,6 +272,14 @@
   become_user: postgres
   any_errors_fatal: true
   tasks:
+    - name: Remove the package pins
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: absent
+      when: not update_package_pins_keep | default(false) | bool
+
     - name: Update extensions
       ansible.builtin.include_role:
         name: vitabaks.autobase.update

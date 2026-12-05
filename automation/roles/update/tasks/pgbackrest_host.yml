@@ -27,16 +27,42 @@
       retries: 3
       when: ansible_os_family == "Debian"
 
-    - name: Install the latest version of pgbackrest package
+    # pgBackRest must have the same version on the repository host and on the database servers
+    - name: Gather package facts from pgbackrest server
       delegate_to: "{{ pgbackrest_delegate }}"
+      delegate_facts: true
       run_once: true
-      ansible.builtin.package:
-        name: pgbackrest
-        state: latest
-      register: update_pgbackrest_package
-      until: update_pgbackrest_package is success
-      delay: 5
-      retries: 3
+      ansible.builtin.package_facts:
+        manager: auto
+      when: ansible_os_family == "Debian" and update_package_pins | default({}) | length > 0
+
+    - block:
+        - name: Pin the package versions on pgbackrest server
+          ansible.builtin.include_tasks: package_pins.yml
+          run_once: true
+          vars:
+            package_pins_state: present
+            package_pins_host: "{{ pgbackrest_delegate }}"
+            package_pins_installed: "{{ hostvars[pgbackrest_delegate].ansible_facts.packages | default({}) }}"
+
+        - name: Install the latest version of pgbackrest package
+          delegate_to: "{{ pgbackrest_delegate }}"
+          run_once: true
+          ansible.builtin.package:
+            name: pgbackrest
+            state: latest
+          register: update_pgbackrest_package
+          until: update_pgbackrest_package is success
+          delay: 5
+          retries: 3
+      always:
+        - name: Remove the package pins on pgbackrest server
+          ansible.builtin.include_tasks: package_pins.yml
+          run_once: true
+          vars:
+            package_pins_state: absent
+            package_pins_host: "{{ pgbackrest_delegate }}"
+          when: not update_package_pins_keep | default(false) | bool
   become: true
   become_user: root
   vars:

@@ -24,44 +24,44 @@ Update all system packages:
 
 `ansible-playbook update_pgcluster.yml -e target=system`
 
+#### Update to the tested package versions
+
+Update all system packages to the versions tested on another cluster (Debian/Ubuntu).
+
+For example, update production to the package versions that were installed and tested on staging, rather than to the latest ones published since then.
+
+1. Get the versions of the installed packages on a node of the tested cluster:
+
+   ```bash
+   dpkg-query --show --showformat='${db:Status-Abbrev} ${Package} ${Version}\n' \
+     | awk 'BEGIN {print "update_package_pins:"} $1 == "ii" && !seen[$2]++ {printf "  %s: \"%s\"\n", $2, $3}' > pins.yml
+   ```
+
+2. Update the cluster with these versions (`update_package_pins`):
+
+   `ansible-playbook update_pgcluster.yml -e target=system -e @pins.yml`
+
+How it works:
+
+- `update_package_pins` is a dictionary `package: version`. The version includes the epoch, if any (`1:9.2p1-2+deb12u9`); `*` matches any characters (`18.7-*`).
+- Before the update, the pins are written to `/etc/apt/preferences.d/autobase-update.pref` on all nodes, and on the pgBackRest repository host for the update of the pgbackrest package. After the update, they are removed, unless `update_package_pins_keep` is `true`. If the update stops with an error, they stay until the next run of `update_pgcluster`, which replaces them with its own pins or removes them.
+- A package whose pinned version is not available keeps the version installed on the node, and a package is never downgraded. Packages that are not in the list are updated as usual.
+
 #### Variables
 
-- `target`
-  - Defines the target for the update.
-  - Available values: 'postgres', 'patroni', 'pgdog', 'system'
-  - Note: 'pgdog' only restarts PgDog, one node at a time. PostgreSQL and Patroni keep running, and no switchover is done.
-  - Default value: `postgres`
-- `max_replication_lag_bytes`
-  - Determines the size of the replication lag above which the update will not be performed.
-  - Note: If the lag is high, you will be prompted to try again later.
-  - Default value: `10485760` (10 MiB)
-- `max_transaction_sec`
-  - Determines the maximum transaction time, in the presence of which the update will not be performed.
-  - Note: If long-running transactions are present, you will be prompted to try again later.
-  - Default value: `15` (seconds)
-- `max_backup_wait_sec`
-  - Determines how long to wait for a running backup (pgBackRest or WAL-G) to finish before the update, so that a switchover or a restart does not interrupt it.
-  - Note: If the backup is still running after this time, you will be prompted to try again later. `0` means not to wait.
-  - Note: Applicable when `pgbackrest_install` or `wal_g_install` is `true`. Requires `pgrep` (procps) on the database servers.
-  - Default value: `0` (seconds)
-- `update_extensions`
-  - Attempt to automatically update all PostgreSQL extensions in all databases.
-  - Note: Specify 'false', to avoid updating extensions.
-  - Default value: `true`
-- `reboot_host_after_update`
-  - Restart the server if it is required after the update.
-  - Default value: `true`
-- `reboot_host_timeout`
-  - Maximum seconds to wait for machine to reboot and respond to a test command.
-  - Default value: `1800` (30 minutes)
-- `reboot_host_post_delay`
-  - The waiting time (in minutes) for the caches to warm up after restarting the server before updating the next server.
-  - Note: Applicable when there are multiple replicas.
-  - Default value: `5` (minutes).
-- `transfer_etcd_leadership_before_reboot`
-  - Transfer etcd leadership to a healthy peer before rebooting a colocated etcd node.
-  - This prevents a rolling system update from interrupting Patroni's DCS access when the reboot target is the etcd leader.
-  - Default value: `true`.
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `target` | `postgres` | The target for the update: `postgres`, `patroni`, `pgdog` or `system`.<br>`pgdog` only restarts PgDog, one node at a time: PostgreSQL and Patroni keep running, and no switchover is done. |
+| `update_package_pins` | `{}` (no pins) | Debian/Ubuntu: the package versions to install instead of the latest ones, as `package: version`. See [Update to the tested package versions](#update-to-the-tested-package-versions). |
+| `update_package_pins_keep` | `false` | Keep the pins of `update_package_pins` after the update, for example to keep the same versions on manual package installs. |
+| `max_replication_lag_bytes` | `10485760` (10 MiB) | The size of the replication lag above which the update will not be performed.<br>If the lag is high, you will be prompted to try again later. |
+| `max_transaction_sec` | `15` (seconds) | The maximum transaction time, in the presence of which the update will not be performed.<br>If long-running transactions are present, you will be prompted to try again later. |
+| `max_backup_wait_sec` | `0` (seconds) | How long to wait for a running backup (pgBackRest or WAL-G) to finish before the update, so that a switchover or a restart does not interrupt it. `0` means not to wait.<br>If the backup is still running after this time, you will be prompted to try again later.<br>Applicable when `pgbackrest_install` or `wal_g_install` is `true`. Requires `pgrep` (procps) on the database servers. |
+| `update_extensions` | `true` | Attempt to automatically update all PostgreSQL extensions in all databases. Specify `false` to avoid updating extensions. |
+| `reboot_host_after_update` | `true` | Restart the server if it is required after the update. |
+| `reboot_host_timeout` | `1800` (30 minutes) | Maximum seconds to wait for the machine to reboot and respond to a test command. |
+| `reboot_host_post_delay` | `5` (minutes) | The waiting time for the caches to warm up after restarting the server before updating the next server.<br>Applicable when there are multiple replicas. |
+| `transfer_etcd_leadership_before_reboot` | `true` | Transfer etcd leadership to a healthy peer before rebooting a colocated etcd node.<br>This prevents a rolling system update from interrupting Patroni's DCS access when the reboot target is the etcd leader. |
 
 ---
 
@@ -73,6 +73,7 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 
 #### 1. PRE-UPDATE: Perform pre-update tasks
 
+- Make sure that `update_package_pins` are valid (if defined)
 - Make sure that no backup is running (if `pgbackrest_install` or `wal_g_install`)
   - Wait up to `max_backup_wait_sec` for a running pgBackRest or WAL-G backup to finish
   - Stop, if the backup is still running
@@ -88,8 +89,11 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 - Make sure there are no long-running transactions
   - no more than `max_transaction_sec`
   - Stop, if long-running transactions detected
+- Pin the package versions (if `update_package_pins`)
+  - Write the apt preferences on all nodes, or remove the ones left by a failed update
 - Update the pgBackRest package on the backup server (Dedicated Repository Host).
   - Note: This task runs only if the backup host is specified in the 'pgbackrest' group in the inventory file, and the variable `target` is set to '`system`'.
+  - Note: With `update_package_pins`, the pins are written on the backup server for this task and removed after it (unless `update_package_pins_keep`).
 
 #### 2. UPDATE: Secondary (one by one)
 
@@ -170,6 +174,7 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 
 #### 4. POST-UPDATE: Update extensions
 
+- Remove the package pins (if `update_package_pins`, unless `update_package_pins_keep`)
 - Update extensions
   - Get the current Patroni Cluster Leader Node
   - Get a list of databases
