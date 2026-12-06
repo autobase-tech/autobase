@@ -129,10 +129,17 @@
         tasks_from: source_databases
 
   tasks:
+    - name: Prepare or resume PgDog route publication
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_prepare
+      when: logical_pgdog_cutover
+
     - name: Perform pre-checks
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: pre_checks_switchover
+      when: pgdog_cutover_phase | default('new') == 'new'
 
     - name: Prepare pgbouncer configuration
       ansible.builtin.include_role:
@@ -152,12 +159,7 @@
         tasks_from: replication_slot_lag
       vars:
         max_replication_lag_bytes: "{{ pg_switchover_max_replication_lag_bytes }}"
-
-    - name: Prepare PgDog routes for switchover
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: pgdog_cutover_prepare
-      when: logical_pgdog_cutover
+      when: pgdog_cutover_phase | default('new') == 'new'
 
     - name: Pause and drain all PgDog routers
       ansible.builtin.import_role:
@@ -165,13 +167,14 @@
         tasks_from: pgdog_cutover_maintenance
       vars:
         pgdog_cutover_state: enabled
-      when: logical_pgdog_cutover
+      when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
 
     - name: Enable read-only mode on the source cluster
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: read_only_mode_enable
       when: inventory_hostname in groups['source_primary']
+        and pgdog_cutover_phase | default('new') == 'new'
 
     # Wait until the lag is 0 bytes,
     # or no more than 'pg_switchover_force_mode_lag_bytes' if force mode is enabled.
@@ -184,11 +187,18 @@
         read_only_mode_enabled: "{{ not logical_pgdog_cutover }}"
         logical_capture_cutover_lsn: "{{ logical_pgdog_cutover }}"
       when: inventory_hostname in groups['source_primary']
+        and pgdog_cutover_phase | default('new') == 'new'
 
     - name: Synchronize sequences after the source shards have caught up
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: sequences
+      when: logical_pgdog_cutover and pgdog_cutover_phase == 'new'
+
+    - name: Publish and reload the target routes while traffic is held
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_apply
       when: logical_pgdog_cutover
 
     - name: Delete the previous subscription
@@ -197,7 +207,9 @@
         tasks_from: subscription
       vars:
         subscription_state: absent
-      when: inventory_hostname in groups['primary']
+      when:
+        - inventory_hostname in groups['primary']
+        - pgdog_cutover_phase | default('new') in ['new', 'publishing']
 
     - name: Create publication and slot for reverse replication
       ansible.builtin.include_role:
@@ -205,7 +217,19 @@
         tasks_from: publication
       vars:
         reverse_replication: true
-      when: pg_reverse_logical_replication | default(true) | bool
+      when:
+        - pg_reverse_logical_replication | default(true) | bool
+        - pgdog_cutover_phase | default('new') in ['new', 'publishing']
+
+    - name: Record that reverse publications and slots are ready
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_record
+      vars:
+        pgdog_cutover_next_phase: reverse_published
+      when:
+        - logical_pgdog_cutover and pgdog_cutover_phase in ['new', 'publishing']
+        - pg_reverse_logical_replication | default(true) | bool
 
     - name: Redirect database traffic to the target cluster
       ansible.builtin.include_role:
@@ -223,6 +247,7 @@
       when:
         - pg_reverse_logical_replication | default(true) | bool
         - inventory_hostname in groups['source_primary']
+        - pgdog_cutover_phase | default('new') != 'ready'
 
     - name: Start reverse logical replication
       ansible.builtin.include_role:
@@ -230,12 +255,23 @@
         tasks_from: subscription
       vars:
         reverse_replication: true
-      when: pg_reverse_logical_replication | default(true) | bool
+        pgdog_keep_reverse_subscription: "{{ logical_pgdog_cutover }}"
+      when:
+        - pg_reverse_logical_replication | default(true) | bool
+        - pgdog_cutover_phase | default('new') != 'ready'
 
-    - name: Publish the target routes and resume PgDog traffic
+    - name: Record that traffic can safely resume on the target
       ansible.builtin.import_role:
         name: vitabaks.autobase.upgrade
-        tasks_from: pgdog_cutover_apply
+        tasks_from: pgdog_cutover_record
+      vars:
+        pgdog_cutover_next_phase: ready
+      when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
+
+    - name: Resume PgDog traffic
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_resume
       when: logical_pgdog_cutover
 
     - name: Switchover completed

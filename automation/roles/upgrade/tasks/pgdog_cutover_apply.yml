@@ -10,14 +10,24 @@
 
 - name: Require the active routes to match the prepared configuration
   ansible.builtin.assert:
-    that: item.stat.checksum == (pgdog_current_config.results[pgdog_router_index].content | b64decode | hash('sha256'))
+    that: >-
+      item.stat.checksum == target_checksum or
+      (pgdog_cutover_phase != 'ready' and item.stat.checksum == candidate.original_checksum)
     fail_msg: A PgDog configuration changed during the switch. Verify all routes before resuming client traffic.
     quiet: true
+  vars:
+    candidate: "{{ pgdog_cutover_configs[item.item] }}"
+    target_checksum: "{{ candidate.config | hash('sha256') }}"
   loop: "{{ pgdog_cutover_checksums.results | default([]) }}"
   loop_control:
-    index_var: pgdog_router_index
     label: "{{ item.item }}"
   run_once: true # noqa run-once
+
+- name: Record that route publication can be retried
+  ansible.builtin.import_tasks: pgdog_cutover_record.yml
+  vars:
+    pgdog_cutover_next_phase: publishing
+  when: pgdog_cutover_phase == 'new'
 
 - name: Install the validated PgDog routes
   ansible.builtin.copy:
@@ -30,21 +40,10 @@
   run_once: true # noqa run-once
   no_log: true
   diff: false
+  when: pgdog_cutover_phase != 'ready'
 
 - name: Reload every PgDog router before resuming client traffic
   ansible.builtin.import_tasks: pgdog_cutover_maintenance.yml
   vars:
     pgdog_cutover_state: reloaded
-
-- name: Resume client traffic on all PgDog routers
-  ansible.builtin.import_tasks: pgdog_cutover_maintenance.yml
-  vars:
-    pgdog_cutover_state: disabled
-
-- name: Remove the staged PgDog configuration
-  ansible.builtin.file:
-    path: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml.pending"
-    state: absent
-  delegate_to: "{{ item }}"
-  loop: "{{ groups.get('source_cluster', []) }}"
-  run_once: true # noqa run-once
+  when: pgdog_cutover_phase != 'ready'

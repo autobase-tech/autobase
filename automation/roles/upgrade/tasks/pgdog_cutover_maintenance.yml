@@ -7,6 +7,7 @@
     admin_user: "{{ router_config.admin.user }}"
     admin_password: "{{ router_config.admin.password }}"
     check_postgres: false
+    resume_on_failure: "{{ pgdog_cutover_phase == 'new' }}"
     timeout: "{{ pg_pool_pause_stop_after }}"
   vars:
     router_config: "{{ pgdog_cutover_configs[groups['source_cluster'][0]] }}"

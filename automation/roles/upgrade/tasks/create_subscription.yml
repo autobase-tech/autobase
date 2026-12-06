@@ -1,18 +1,41 @@
 ---
 # Blue-green upgrade method: Create subscriptions for logical replication.
 
+- name: Read subscriptions already started during the PgDog cutover
+  ansible.builtin.command: >-
+    {{ psql_command }} -d {{ dbname }} -tAXc "
+    select coalesce(json_object_agg(subname, json_build_array(subslotname, subpublications)), '{}')
+    from pg_subscription where subdbid = (select oid from pg_database where datname = current_database())
+    and subenabled"
+  vars:
+    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+  environment:
+    PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
+    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+  register: pgdog_existing_subscriptions
+  changed_when: false
+  when:
+    - pgdog_keep_reverse_subscription | default(false) | bool
+    - inventory_hostname in groups['source_cluster']
+
 # One subscription (if pg_publication_count = 1)
 - block:
     - name: "Create subscription for logical replication (database: {{ dbname | default('postgres') }})"
       ansible.builtin.shell: >-
+        {% if not pgdog_keep_reverse_subscription | default(false) | bool %}
         {{ psql_command }} -d {{ dbname }} -tAXc "drop subscription if exists {{ subscription_name }}";
+        {% endif %}
         {{ psql_command }} -d {{ dbname }} -tAXc "create subscription {{ subscription_name }}
         connection 'host={{ publisher_primary_host_addr }} port={{ postgresql_port }}
         user={{ patroni_superuser_username }} password={{ patroni_superuser_password }} dbname={{ dbname }}'
         publication {{ publication_name }}
         with (copy_data = false, create_slot = false, slot_name = '{{ slot_name }}')"
       no_log: true
-      when: inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
+      when:
+        - inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
+        - existing_subscriptions.get(subscription_name) != [slot_name, [publication_name]]
+      vars:
+        existing_subscriptions: "{{ pgdog_existing_subscriptions.stdout | default('{}') | from_json }}"
 
     - name: "Make sure that logical replication is active (database: {{ dbname | default('postgres') }})"
       ansible.builtin.command: >-
@@ -68,18 +91,25 @@
     # Create multiple subscriptions (for each slot/publication)
     - name: "Create subscription for logical replication (database: {{ dbname | default('postgres') }})"
       ansible.builtin.shell: >-
-        {{ psql_command }} -d {{ dbname }} -tAXc "drop subscription if exists {{ subscription_name }}_{{ '%02d' % (idx + 1) }}";
-        {{ psql_command }} -d {{ dbname }} -tAXc "create subscription {{ subscription_name }}_{{ '%02d' % (idx + 1) }}
+        {% if not pgdog_keep_reverse_subscription | default(false) | bool %}
+        {{ psql_command }} -d {{ dbname }} -tAXc "drop subscription if exists {{ subscription_name }}{{ suffix }}";
+        {% endif %}
+        {{ psql_command }} -d {{ dbname }} -tAXc "create subscription {{ subscription_name }}{{ suffix }}
         connection 'host={{ publisher_primary_host_addr }} port={{ postgresql_port }}
         user={{ patroni_superuser_username }} password={{ patroni_superuser_password }} dbname={{ dbname }}'
-        publication {{ publication_name }}_{{ '%02d' % (idx + 1) }}
-        with (copy_data = false, create_slot = false, slot_name = '{{ slot_name }}_{{ '%02d' % (idx + 1) }}')"
+        publication {{ publication_name }}{{ suffix }}
+        with (copy_data = false, create_slot = false, slot_name = '{{ slot_name }}{{ suffix }}')"
       no_log: true
       loop: "{{ range(0, pg_publication_count | int) | list }}"
       loop_control:
         index_var: idx
         label: "{{ slot_name }}_{{ '%02d' % (idx + 1) }}"
-      when: inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
+      when:
+        - inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
+        - existing_subscriptions.get(subscription_name ~ suffix) != [slot_name ~ suffix, [publication_name ~ suffix]]
+      vars:
+        suffix: "_{{ '%02d' % (idx + 1) }}"
+        existing_subscriptions: "{{ pgdog_existing_subscriptions.stdout | default('{}') | from_json }}"
 
     # Check the logical replication state for each slot
     - name: "Make sure that logical replication is active (database: {{ dbname | default('postgres') }})"

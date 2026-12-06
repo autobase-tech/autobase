@@ -48,6 +48,10 @@ options:
     description: Check PostgreSQL activity on each router address and terminate long-running PostgreSQL sessions when needed.
     type: bool
     default: true
+  resume_on_failure:
+    description: Attempt to resume traffic when entering maintenance or draining fails.
+    type: bool
+    default: true
   command_timeout:
     description: Maximum connection and query duration, in seconds, for each command.
     type: int
@@ -288,7 +292,8 @@ class PgDogMaintenance:
                         raise MaintenanceError("Could not terminate PostgreSQL sessions", errors)
                 self.cancelled.wait(1)
         except Exception:
-            _, self.cleanup_errors = self.batch(self.disable)
+            if self.params.get('resume_on_failure', True):
+                _, self.cleanup_errors = self.batch(self.disable)
             raise
 
 
@@ -304,6 +309,7 @@ def main():
             passfile=dict(type='path'),
             admin_password=dict(type='str', no_log=True),
             check_postgres=dict(type='bool', default=True),
+            resume_on_failure=dict(type='bool', default=True),
             command_timeout=dict(type='int', default=5),
             terminate_after=dict(type='int', default=30),
             timeout=dict(type='int', default=60),

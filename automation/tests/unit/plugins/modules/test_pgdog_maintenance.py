@@ -141,6 +141,13 @@ class CoordinatorTests(unittest.TestCase):
             controller.run()
         self.assert_resumed(cluster)
 
+    def test_interrupted_cutover_keeps_traffic_paused_when_drain_fails(self):
+        controller, cluster = self.setup_cluster(params={'resume_on_failure': False}, fail_poll=['127.0.0.2'])
+        with self.assertRaises(maintenance.MaintenanceError):
+            controller.run()
+        self.assertTrue(all(cluster.paused.values()))
+        self.assertFalse(any(action == 'MAINTENANCE OFF' for _, action in cluster.calls))
+
     def test_buffered_begin_without_backend_prevents_success(self):
         controller, cluster = self.setup_cluster(params={'terminate_after': 0},
                                                  clients={'127.0.0.2': ['idle in transaction']})

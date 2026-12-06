@@ -135,16 +135,7 @@
         fail_msg: Enable and verify reverse logical replication before switching PgDog back to the source cluster.
       when: logical_pgdog_cutover
 
-    - name: Check reverse replication before holding traffic
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: replication_slot_lag
-      vars:
-        max_replication_lag_bytes: "{{ pg_switchover_max_replication_lag_bytes }}"
-        reverse_replication: true
-      when: logical_pgdog_cutover and inventory_hostname in groups['source_primary']
-
-    - name: Prepare PgDog routes for rollback
+    - name: Prepare or resume PgDog route publication for rollback
       ansible.builtin.import_role:
         name: vitabaks.autobase.upgrade
         tasks_from: pgdog_cutover_prepare
@@ -152,25 +143,36 @@
         logical_switchover_rollback: true
       when: logical_pgdog_cutover
 
+    - name: Check reverse replication before holding traffic
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: replication_slot_lag
+      vars:
+        max_replication_lag_bytes: "{{ pg_switchover_max_replication_lag_bytes }}"
+        reverse_replication: true
+      when: logical_pgdog_cutover and pgdog_cutover_phase == 'new' and inventory_hostname in groups['source_primary']
+
     - name: Pause and drain all PgDog routers
       ansible.builtin.import_role:
         name: vitabaks.autobase.upgrade
         tasks_from: pgdog_cutover_maintenance
       vars:
         pgdog_cutover_state: enabled
-      when: logical_pgdog_cutover
+      when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
 
     - name: Disable read-only mode on the old cluster (if enabled)
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: read_only_mode_disable
       when: inventory_hostname in groups['primary']
+        and pgdog_cutover_phase | default('new') == 'new'
 
     - name: Enable read-only mode on the new cluster
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: read_only_mode_enable
       when: inventory_hostname in groups['source_primary']
+        and pgdog_cutover_phase | default('new') == 'new'
 
     # Wait until the lag is 0 bytes,
     # or no more than 'pg_switchover_force_mode_lag_bytes' if force mode is enabled.
@@ -184,11 +186,13 @@
         logical_capture_cutover_lsn: "{{ logical_pgdog_cutover }}"
         reverse_replication: true
       when: inventory_hostname in groups['source_primary']
+        and pgdog_cutover_phase | default('new') == 'new'
 
     - name: Increase all sequence values on the old cluster
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: sequences
+      when: pgdog_cutover_phase | default('new') == 'new'
 
     - name: Restore pgbouncer configuration on the old cluster
       ansible.builtin.include_role:
@@ -200,6 +204,12 @@
         - inventory_hostname in groups['primary'] or
           inventory_hostname in groups['secondary']
 
+    - name: Publish and reload the source routes while traffic is held
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_apply
+      when: logical_pgdog_cutover
+
     - name: Delete the reverse subscription on the old cluster
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
@@ -210,11 +220,20 @@
       when:
         - inventory_hostname in groups['primary']
         - pg_reverse_logical_replication | default(true) | bool
+        - pgdog_cutover_phase | default('new') != 'ready'
 
-    - name: Publish the source routes and resume PgDog traffic
+    - name: Record that traffic can safely resume on the source
       ansible.builtin.import_role:
         name: vitabaks.autobase.upgrade
-        tasks_from: pgdog_cutover_apply
+        tasks_from: pgdog_cutover_record
+      vars:
+        pgdog_cutover_next_phase: ready
+      when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
+
+    - name: Resume PgDog traffic
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: pgdog_cutover_resume
       when: logical_pgdog_cutover
 
     - name: Rollback completed

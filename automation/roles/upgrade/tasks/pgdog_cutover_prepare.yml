@@ -32,54 +32,117 @@
   loop: "{{ logical_shards.selected_ids | default(['']) }}"
   run_once: true # noqa run-once
 
-- name: Read current PgDog configurations
-  ansible.builtin.slurp:
-    src: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml"
-  delegate_to: "{{ item }}"
-  loop: "{{ groups.get('source_cluster', []) }}"
-  register: pgdog_current_config
-  run_once: true # noqa run-once
-  no_log: true
-
-- name: Build and check new routes for each router
+- name: Identify the PgDog cutover and its checkpoint file
   ansible.builtin.set_fact:
-    pgdog_cutover_configs: "{{ pgdog_cutover_configs | default({}) | combine({item.item: candidate}) }}"
+    pgdog_cutover_coordinator: "{{ coordinator }}"
+    pgdog_cutover_state_file: "{{ hostvars[coordinator].pgdog_conf_dir | default(pgdog_conf_dir) }}/cutover.json"
+    pgdog_cutover_operation: "{{ operation | to_json(sort_keys=true) | hash('sha256') }}"
   vars:
-    candidate: >-
-      {{ item.content | b64decode | vitabaks.autobase.pgdog_switch_shards(
-         pgdog_cutover_routes, rollback=logical_switchover_rollback | default(false) | bool) }}
-  loop: "{{ pgdog_current_config.results | default([]) }}"
+    coordinator: "{{ groups['source_cluster'] | sort | first }}"
+    operation:
+      routes: "{{ pgdog_cutover_routes }}"
+      routers: "{{ dict(groups['source_cluster'] | zip(pgdog_cutover_servers)) }}"
+      rollback: "{{ logical_switchover_rollback | default(false) | bool }}"
+      reverse_replication: "{{ pg_reverse_logical_replication | bool }}"
+      publication_count: "{{ pg_publication_count | int }}"
+      replication_names: >-
+        {{ [pg_subscription_name, pg_subscription_slot_name,
+            pg_reverse_publication_name, pg_reverse_subscription_name, pg_reverse_subscription_slot_name] }}
+  run_once: true # noqa run-once
+
+- name: Check for an interrupted PgDog cutover
+  ansible.builtin.stat:
+    path: "{{ pgdog_cutover_state_file }}"
+    get_checksum: false
+  delegate_to: "{{ pgdog_cutover_coordinator }}"
+  register: pgdog_cutover_state_stat
+  run_once: true # noqa run-once
+
+- name: Read the PgDog cutover checkpoint
+  ansible.builtin.slurp:
+    src: "{{ pgdog_cutover_state_file }}"
+  delegate_to: "{{ pgdog_cutover_coordinator }}"
+  register: pgdog_cutover_checkpoint_result
+  run_once: true # noqa run-once
+  no_log: true
+  when: pgdog_cutover_state_stat.stat.exists
+
+# Keep the entry phase for task guards. Checkpoint writes advance the next run.
+- name: Resolve the cutover phase and saved router configurations
+  ansible.builtin.set_fact:
+    pgdog_cutover_phase: "{{ checkpoint.phase | default('new') }}"
+    pgdog_cutover_configs: "{{ checkpoint.configs | default({}) }}"
+    pgdog_cutover_saved_operation: "{{ checkpoint.operation | default('') }}"
+  vars:
+    checkpoint: >-
+      {{ (pgdog_cutover_checkpoint_result.content | b64decode | from_json) if pgdog_cutover_state_stat.stat.exists else {} }}
   run_once: true # noqa run-once
   no_log: true
 
-- name: Check that PgDog routers agree on the active routes and admin settings
+- name: Require the same operation when continuing a PgDog cutover
   ansible.builtin.assert:
     that:
-      - pgdog_cutover_configs.values() | map(attribute='admin.user') | unique(case_sensitive=true) | length == 1
-      - pgdog_cutover_configs.values() | map(attribute='admin.password') | unique(case_sensitive=true) | length == 1
-      - pgdog_cutover_configs.values() | map(attribute='port') | unique | length == 1
-      - pgdog_cutover_configs.values() | map(attribute='routes') | unique | length == 1
-    fail_msg: The PgDog routers must agree on the active routes and share admin credentials and port.
+      - pgdog_cutover_saved_operation == pgdog_cutover_operation
+      - pgdog_cutover_phase in ['publishing', 'reverse_published', 'ready']
+      - (pgdog_cutover_configs.keys() | sort) == (groups['source_cluster'] | sort)
+    fail_msg: A PgDog cutover is in progress. Repeat the original playbook with the same inventory and shard selection.
+    quiet: true
   run_once: true # noqa run-once
+  when: pgdog_cutover_state_stat.stat.exists
 
-- name: Validate the new PgDog configurations before holding traffic
-  ansible.builtin.copy:
-    content: "{{ pgdog_cutover_configs[item].config }}"
-    dest: "{{ router_config_dir }}/pgdog.toml.pending"
-    mode: "0640"
-    validate: "/usr/local/bin/pgdog --config %s --users {{ router_config_dir }}/users.toml configcheck"
-  vars:
-    router_config_dir: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}"
-  delegate_to: "{{ item }}"
-  loop: "{{ groups.get('source_cluster', []) }}"
-  run_once: true # noqa run-once
-  no_log: true
-  diff: false
+- name: Prepare new PgDog routes
+  when: pgdog_cutover_phase == 'new'
+  block:
+    - name: Read current PgDog configurations
+      ansible.builtin.slurp:
+        src: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['source_cluster'] }}"
+      register: pgdog_current_config
+      run_once: true # noqa run-once
+      no_log: true
 
-- name: Report the TLS mode for the new PgDog routes
-  ansible.builtin.debug:
-    msg: >-
-      PgDog will use tls_verify=prefer for switched PostgreSQL backends that currently verify certificates.
-      Certificate verification for those routes can be restored once the routers trust the target CA.
-  run_once: true # noqa run-once
-  when: pgdog_cutover_configs.values() | selectattr('tls_verification_relaxed') | list | length > 0
+    - name: Build and check new routes for each router
+      ansible.builtin.set_fact:
+        pgdog_cutover_configs: "{{ pgdog_cutover_configs | combine({item.item: candidate}) }}"
+      vars:
+        current: "{{ item.content | b64decode }}"
+        candidate: >-
+          {{ current | vitabaks.autobase.pgdog_switch_shards(
+             pgdog_cutover_routes, rollback=logical_switchover_rollback | default(false) | bool)
+             | combine({'original_checksum': current | hash('sha256')}) }}
+      loop: "{{ pgdog_current_config.results }}"
+      run_once: true # noqa run-once
+      no_log: true
+
+    - name: Check that PgDog routers agree on the active routes and admin settings
+      ansible.builtin.assert:
+        that:
+          - pgdog_cutover_configs.values() | map(attribute='admin.user') | unique(case_sensitive=true) | length == 1
+          - pgdog_cutover_configs.values() | map(attribute='admin.password') | unique(case_sensitive=true) | length == 1
+          - pgdog_cutover_configs.values() | map(attribute='port') | unique | length == 1
+          - pgdog_cutover_configs.values() | map(attribute='routes') | unique | length == 1
+        fail_msg: The PgDog routers must agree on the active routes and share admin credentials and port.
+      run_once: true # noqa run-once
+
+    - name: Validate the new PgDog configurations before holding traffic
+      ansible.builtin.copy:
+        content: "{{ pgdog_cutover_configs[item].config }}"
+        dest: "{{ router_config_dir }}/pgdog.toml.pending"
+        mode: "0640"
+        validate: "/usr/local/bin/pgdog --config %s --users {{ router_config_dir }}/users.toml configcheck"
+      vars:
+        router_config_dir: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['source_cluster'] }}"
+      run_once: true # noqa run-once
+      no_log: true
+      diff: false
+
+    - name: Report the TLS mode for the new PgDog routes
+      ansible.builtin.debug:
+        msg: >-
+          PgDog will use tls_verify=prefer for switched PostgreSQL backends that currently verify certificates.
+          Certificate verification for those routes can be restored once the routers trust the target CA.
+      run_once: true # noqa run-once
+      when: pgdog_cutover_configs.values() | selectattr('tls_verification_relaxed') | list | length > 0

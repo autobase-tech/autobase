@@ -320,12 +320,16 @@ See the [in-place playbook](../../playbooks/pg_upgrade.yml) and the [blue-green 
    before switching traffic.
 3. **Wait for replication.** Make the publisher read-only and wait for the subscriber to catch up. PgDog waits for
    each publisher’s recorded WAL position, then adjusts sequences before switching routes.
-4. **Switch traffic.** Remove the forward subscription and create the reverse publications and slots when reverse
-   replication is enabled. PgBouncer applies the backend changes by restarting its services on blue. Then start
-   reverse replication if enabled. With PgDog, reload every router and resume traffic after the replication
-   changes are complete.
-5. **Client connections.** If using direct connections, restart the application against green. If a cutover fails
-   while PgDog is paused, verify replication and the routes on every router before resuming traffic.
+4. **Switch traffic.** With PgDog, reload all routers while traffic is paused and forward replication is still
+   active. Then remove the forward subscriptions, set up reverse replication if enabled, and resume traffic.
+   PgBouncer removes the forward subscriptions before restarting its services on blue.
+5. **Client connections.** If using direct connections, restart the application against green.
+
+If a PgDog switchover or rollback is interrupted during route publication or traffic resumption, rerun the
+same playbook with the same inventory, shard selection, and replication settings. The playbook resumes
+from `cutover.json` in the PgDog configuration directory on the first blue router by inventory name.
+Keep that file and the router configurations in place until the playbook completes. Run one cutover at
+a time, and leave the routers running while the cutover is in progress.
 
 In legacy PgBouncer deployments with Autobase-generated certificates, switchover temporarily disables TLS between
 PgBouncer and the target PostgreSQL servers.
