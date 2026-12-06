@@ -1429,6 +1429,19 @@ sudo_users: []
 #    nopasswd: "no"
 #    commands: "/usr/bin/find, /usr/bin/less, /usr/bin/tail, /bin/kill"
 
+# OS users besides the Ansible user (optional), see roles/os_users/README.md
+os_users: []
+#  - name: "joe"
+#    password: "secret" # in plain text, set as a hash; without it the user has no password
+#    shell: "/bin/bash"
+#    groups: ["adm"]
+#    append: true
+#    ssh_public_keys: # when set, the only keys in its ~/.ssh/authorized_keys
+#      - "ssh-ed25519 AAAAC3... joe@example"
+#    sshd_match: | # sshd_config lines for "Match User joe"
+#      PermitTTY yes
+#    state: "present" # or "absent" to remove the user
+
 # Firewall
 firewall_enabled_at_boot: false # or 'true' for configure firewall (iptables)
 

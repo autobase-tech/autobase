@@ -5,26 +5,57 @@
   when: prometheus_exporters_install | default(false) | bool
   block:
     - name: Check the exporters of the node
-      ansible.builtin.uri:
-        url: "http://127.0.0.1:{{ item.port }}/metrics"
-        return_content: true
-      register: exporter_metrics
-      until: exporter_metrics.status == 200 and item.expected in exporter_metrics.content
-      retries: 6
-      delay: 5
-      loop: >-
-        {{
-          [
-            {'name': 'node_exporter', 'port': node_exporter_port, 'expected': 'node_memory_MemAvailable_bytes'},
-            {'name': 'postgres_exporter', 'port': postgres_exporter_port, 'expected': 'pg_up 1'}
-          ]
-          + (range(pgbouncer_exporter_port | int, pgbouncer_exporter_port | int + pgbouncer_processes | default(1) | int)
-             | map('community.general.dict_kv', 'port')
-             | map('combine', {'name': 'pgbouncer_exporter', 'expected': 'pgbouncer_up 1'}) | list
-             if not pgdog_install | bool else [])
-        }}
-      loop_control:
-        label: "{{ item.name }} :{{ item.port }}"
+      block:
+        - name: Scrape exporter metrics
+          ansible.builtin.uri:
+            url: "http://127.0.0.1:{{ exporter.port }}/metrics"
+            return_content: true
+          register: exporter_metrics
+          until: exporter_metrics.status == 200 and exporter.expected in exporter_metrics.content
+          retries: 6
+          delay: 5
+          no_log: true
+          loop: "{{ exporter_checks + pgbouncer_exporter_checks }}"
+          loop_control:
+            loop_var: exporter
+            label: "{{ exporter.name }} :{{ exporter.port }}"
+      rescue:
+        - name: Read the journal of each failed exporter
+          become: true
+          ansible.builtin.command:
+            argv: [journalctl, --boot, --no-pager, --lines=15, "--unit={{ scrape.exporter.name }}.service"]
+          changed_when: false
+          failed_when: false
+          register: exporter_journal
+          loop: "{{ exporter_metrics.results | selectattr('failed', 'defined') | selectattr('failed') | list }}"
+          loop_control:
+            loop_var: scrape
+            label: "{{ scrape.exporter.name }}"
+
+        - name: Report failed exporter scrapes
+          ansible.builtin.fail:
+            msg: |-
+              {% for journal in exporter_journal.results %}
+              {{ journal.scrape.exporter.name }} on port {{ journal.scrape.exporter.port }}
+              HTTP status {{ journal.scrape.status | default('unknown') }}, expected {{ journal.scrape.exporter.expected }}
+              {{ journal.stdout | default('', true) or journal.stderr | default('', true) }}
+              {% endfor %}
+      vars:
+        exporter_checks:
+          - { name: node_exporter, port: "{{ node_exporter_port }}", expected: node_memory_MemAvailable_bytes }
+          - { name: postgres_exporter, port: "{{ postgres_exporter_port }}", expected: "pg_up 1" }
+        pgbouncer_exporter_checks: >-
+          {%- set checks = [] -%}
+          {%- if not pgdog_install | bool -%}
+            {%- for idx in range(pgbouncer_processes | default(1) | int) -%}
+              {%- set _ = checks.append({
+                'name': 'pgbouncer_exporter' ~ ('-%d' % (idx + 1) if idx > 0 else ''),
+                'port': pgbouncer_exporter_port | int + idx,
+                'expected': 'pgbouncer_up 1'
+              }) -%}
+            {%- endfor -%}
+          {%- endif -%}
+          {{ checks }}
 
     - name: Check the Patroni metrics
       ansible.builtin.uri:

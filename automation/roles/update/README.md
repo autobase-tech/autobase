@@ -39,6 +39,11 @@ Update all system packages:
   - Determines the maximum transaction time, in the presence of which the update will not be performed.
   - Note: If long-running transactions are present, you will be prompted to try again later.
   - Default value: `15` (seconds)
+- `max_backup_wait_sec`
+  - Determines how long to wait for a running backup (pgBackRest or WAL-G) to finish before the update, so that a switchover or a restart does not interrupt it.
+  - Note: If the backup is still running after this time, you will be prompted to try again later. `0` means not to wait.
+  - Note: Applicable when `pgbackrest_install` or `wal_g_install` is `true`. Requires `pgrep` (procps) on the database servers.
+  - Default value: `0` (seconds)
 - `update_extensions`
   - Attempt to automatically update all PostgreSQL extensions in all databases.
   - Note: Specify 'false', to avoid updating extensions.
@@ -68,6 +73,10 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 
 #### 1. PRE-UPDATE: Perform pre-update tasks
 
+- Make sure that no backup is running (if `pgbackrest_install` or `wal_g_install`)
+  - Wait up to `max_backup_wait_sec` for a running pgBackRest or WAL-G backup to finish
+  - Stop, if the backup is still running
+  - Note: this check runs first, so that the checks below see the state after the wait
 - Make sure that all etcd endpoints are healthy
   - Stop before stopping services if any endpoint remains unhealthy after retries.
 - Test PostgreSQL DB Access

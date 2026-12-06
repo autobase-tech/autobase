@@ -1007,14 +1007,18 @@
     - name: Make sure the postgresql users are present, and password does not differ from the specified
       community.postgresql.postgresql_user:
         name: "{{ item.name }}"
-        password: "{{ item.password | default(omit) }}"
-        role_attr_flags: "{{ item.flags }}"
+        # Same defaults as the postgresql_users role: an empty password keeps the restored one
+        # (an empty string would run "ALTER USER ... WITH PASSWORD NULL"), and flags default to LOGIN.
+        password: "{{ item.password | default(omit, true) }}"
+        encrypted: true
+        role_attr_flags: "{{ item.flags | default('LOGIN') }}"
+        conn_limit: "{{ item.conn_limit | default(omit) }}"
         login_db: postgres
         login_unix_socket: "{{ postgresql_unix_socket_dir }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
         login_password: "{{ patroni_superuser_password }}"
-      loop: "{{ postgresql_users }}"
+      loop: "{{ postgresql_users | flatten(1) }}"
       loop_control:
         label: "{{ item.name }}"
       no_log: true # Loop items contain passwords.
@@ -1022,6 +1026,7 @@
       when:
         - inventory_hostname == patroni_bootstrap_host
         - (postgresql_users is defined and postgresql_users | length > 0)
+        - item.state | default('present') == 'present' # do not recreate users that are meant to be removed
 
     - name: Update postgresql authentication in patroni.yml
       vitabaks.autobase.yedit:
