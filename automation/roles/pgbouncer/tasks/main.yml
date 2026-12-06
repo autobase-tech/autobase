@@ -36,6 +36,11 @@
     - "'pgbouncer' not in ansible_facts.packages"
   tags: pgbouncer_install, pgbouncer
 
+- name: Configure the PgBouncer runtime directory on RPM-based systems
+  ansible.builtin.import_tasks: runtime_directory.yml
+  when: ansible_os_family == "RedHat"
+  tags: pgbouncer_service, pgbouncer
+
 - name: Ensure config directory "{{ pgbouncer_conf_dir | default('') }}" exist
   ansible.builtin.file:
     path: "{{ pgbouncer_conf_dir }}"

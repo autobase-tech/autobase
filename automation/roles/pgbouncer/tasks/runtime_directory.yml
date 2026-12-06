@@ -1,0 +1,41 @@
+---
+# The RPM ships its own rule for the first instance. Keep it consistent with RuntimeDirectoryMode.
+- name: Check the package and local PgBouncer tmpfiles configurations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/lib/tmpfiles.d/pgbouncer.conf
+    - /etc/tmpfiles.d/pgbouncer.conf
+  register: pgbouncer_tmpfiles_configs
+
+- name: Keep the first PgBouncer socket directory accessible to monitoring
+  when:
+    - pgbouncer_tmpfiles_configs.results[0].stat.isreg | default(false)
+    # Leave explicit masks and other symlink overrides in place.
+    - not pgbouncer_tmpfiles_configs.results[1].stat.exists or pgbouncer_tmpfiles_configs.results[1].stat.isreg | default(false)
+  block:
+    - name: Read the effective PgBouncer tmpfiles configuration
+      ansible.builtin.slurp:
+        src: "{{ '/etc' if pgbouncer_tmpfiles_configs.results[1].stat.isreg | default(false) else '/usr/lib' }}/tmpfiles.d/pgbouncer.conf"
+      register: pgbouncer_tmpfiles_config
+
+    - name: Align the tmpfiles rule with the PgBouncer service
+      ansible.builtin.copy:
+        content: "{{ pgbouncer_tmpfiles_content | regex_replace(pgbouncer_tmpfiles_runtime_rule, 'd /run/pgbouncer 0755 postgres postgres') }}"
+        dest: /etc/tmpfiles.d/pgbouncer.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: pgbouncer_tmpfiles_content is search(pgbouncer_tmpfiles_runtime_rule)
+
+    - name: Apply the PgBouncer runtime directory permissions
+      ansible.builtin.file:
+        path: /run/pgbouncer
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "0755"
+      when: pgbouncer_tmpfiles_content is search(pgbouncer_tmpfiles_runtime_rule)
+  vars:
+    pgbouncer_tmpfiles_content: "{{ pgbouncer_tmpfiles_config.content | b64decode }}"
+    pgbouncer_tmpfiles_runtime_rule: '(?m)^d[ \t]+/(?:var/)?run/pgbouncer/?[ \t]+\S+[ \t]+\S+[ \t]+\S+'
