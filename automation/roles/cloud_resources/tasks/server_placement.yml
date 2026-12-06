@@ -44,8 +44,11 @@
       {{ cloud_server_shards.keys() | list if cloud_server_shards else
          query('ansible.builtin.sequence', 'start=1 count=' ~ server_count ~ ' format=' ~ server_name | lower ~ '%02d') }}
     cloud_shard_topology: >-
-      {{ cloud_groups | vitabaks.autobase.shard_topology(cloud_server_shards) if cloud_server_shards else {} }}
+      {{ cloud_groups | vitabaks.autobase.shard_topology(cloud_server_shards, cloud_target_shard)
+         if cloud_server_shards else {} }}
   vars:
+    cloud_target_shard: >-
+      {{ target_shard | default('all') if state == 'present' and cluster_scaling | default(false) | bool else 'all' }}
     cloud_groups:
       postgres_cluster: "{{ cloud_server_shards.keys() | list }}"
       master: "{{ cloud_server_shards | dict2items | selectattr('value.role', 'equalto', 'master') | map(attribute='key') | list }}"

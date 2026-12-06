@@ -41,6 +41,7 @@
           | zip(existing_servers | map(attribute='tags.autobase-shard', default=''))) }}"
         existing_servers: "{{ azure_vm_info.vms | default([]) | selectattr('tags.Cluster', 'defined')
           | selectattr('tags.Cluster', 'equalto', cluster_name) | list }}"
+        cloud_scaling_existing_servers: "{{ azure_vm_info.vms | default([]) | map(attribute='name') | list }}"
 
     - name: "Set variable: azure_existing_vms, zones_available, zones_existing"
       ansible.builtin.set_fact:

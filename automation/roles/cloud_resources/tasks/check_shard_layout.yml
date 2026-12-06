@@ -7,3 +7,24 @@
 - name: Record existing servers before creating new ones
   ansible.builtin.set_fact:
     cloud_existing_server_names: "{{ deployed_cloud_shards.keys() | list }}"
+
+- name: Check that cloud scaling only provisions replicas in the selected shards
+  ansible.builtin.assert:
+    that:
+      - servers_outside_selection | length == 0
+      - new_bootstrap_servers | length == 0
+    fail_msg: >-
+      {% if servers_outside_selection | length > 0 -%}
+      Planned VMs {{ servers_outside_selection | sort | join(', ') }} are outside target_shard={{ target_shard }}.
+      Use target_shard=all to add replicas across shards, or use server_shards to add replicas to the selected shard.
+      {%- else -%}
+      add_node can only provision replicas. The bootstrap VMs {{ new_bootstrap_servers | sort | join(', ') }} must already exist.
+      {%- endif %}
+    quiet: true
+  vars:
+    planned_new_servers: "{{ cloud_server_names | difference(cloud_scaling_existing_servers | default(cloud_existing_server_names)) }}"
+    servers_outside_selection: "{{ planned_new_servers | difference(cloud_shard_topology.selected) }}"
+    new_bootstrap_servers: "{{ planned_new_servers | intersect(cloud_shard_topology.bootstrap.values() | list) }}"
+  when:
+    - cluster_scaling | default(false) | bool
+    - cloud_shard_topology.explicit | default(false)

@@ -235,6 +235,8 @@ server_shards:
 ```
 
 Merge the chosen example into your deployment variables and run the add-node playbook with your existing cloud and SSH settings.
+Use `target_shard=all` when adding replicas across shards. With `target_shard=N`, all planned additions must belong
+to shard `N`. Autobase checks the plan before provisioning VMs or updating the load balancer.
 
 ```bash
 ansible-playbook -i inventory.yml vitabaks.autobase.add_node

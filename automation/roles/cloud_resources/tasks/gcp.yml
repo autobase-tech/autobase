@@ -121,6 +121,7 @@
         deployed_cloud_shards: "{{ dict(existing_servers | map(attribute='name')
           | zip(existing_servers | map(attribute='labels.autobase-shard', default=''))) }}"
         existing_servers: "{{ gcp_cluster_servers.results | map(attribute='resources') | flatten }}"
+        cloud_scaling_existing_servers: "{{ gcp_existing_instances | map(attribute='name') | list }}"
 
     # if ssh_key_content is not defined, get the user public key from the system (if exists)
     - name: "Set variable: ssh_key_content"

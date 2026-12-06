@@ -166,6 +166,7 @@
       vars:
         deployed_cloud_shards: "{{ dict(existing_tags | map(attribute='Name') | zip(existing_tags | map(attribute='autobase-shard', default=''))) }}"
         existing_tags: "{{ aws_cluster_servers.instances | map(attribute='tags') | selectattr('Name', 'defined') | list }}"
+        cloud_scaling_existing_servers: "{{ aws_existing_instances | map(attribute='tags.Name') | list }}"
 
     - name: "AWS: Verify that existing shard servers belong to this cluster"
       ansible.builtin.fail:
