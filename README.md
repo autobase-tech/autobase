@@ -34,8 +34,7 @@ See the [PgDog deployment guide](./automation/roles/pgdog/README.md) and [exampl
 
 ## Architecture
 
-![PostgreSQL cluster architecture](images/autobase-postgres.light.png#gh-light-mode-only)
-![PostgreSQL cluster architecture](images/autobase-postgres.dark.png#gh-dark-mode-only)
+![PostgreSQL cluster architecture](https://github.com/user-attachments/assets/4912bd4a-dc09-4924-8dff-0caa29ff2643)
 
 For a detailed description of the cluster components, visit the [Architecture](https://autobase.tech/docs/overview/architecture) page.
 
