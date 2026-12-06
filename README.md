@@ -17,14 +17,15 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 **Automate deployment, failover, backup and restore, upgrades, scaling, and more with ease.**
 
 Say goodbye to manual database management 👋
+## PostgreSQL Sharding with Autobase and PgDog
 
-## PostgreSQL sharding
+Sharding enables PostgreSQL to scale horizontally by distributing data and workloads across multiple shards, offering virtually unlimited scalability.
+
+Managing a distributed database spanning dozens or even hundreds of servers is a complex task. Autobase automates the deployment and lifecycle management of the entire infrastructure, making it as easy to manage as a single PostgreSQL cluster.
 
 Each shard is an independent, highly available PostgreSQL cluster powered by Patroni, with its own replication, automatic failover, backup, and recovery.
 
 [PgDog](https://github.com/pgdogdev/pgdog) brings these shards together behind a unified PostgreSQL endpoint, providing transparent query routing, connection pooling, and load balancing.
-
-Autobase manages the entire infrastructure as a single logical cluster, simplifying operations across all shards and PgDog instances.
 
 See the [PgDog deployment guide](./automation/roles/pgdog/README.md) and [example inventory](./automation/inventory.example.yml).
 
