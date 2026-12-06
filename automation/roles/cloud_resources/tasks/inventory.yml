@@ -1,6 +1,13 @@
 ---
 # Generate in-memory inventory
 
+- name: Keep existing cloud servers ahead of new servers for DCS membership
+  ansible.builtin.set_fact:
+    ip_addresses: >-
+      {{ (ip_addresses | selectattr('name', 'in', cloud_existing_server_names) | list)
+         + (ip_addresses | rejectattr('name', 'in', cloud_existing_server_names) | list) }}
+  when: cloud_existing_server_names is defined
+
 # Note: for cluster scaling ansible_ssh_private_key_file is used to access existing servers.
 # For new cluster deployment a temporary ssh key is generated if ssh_key_name and ssh_key_content are not provided.
 - name: "Inventory | Set variable: ssh_private_key_file"
@@ -15,40 +22,41 @@
     - (ssh_key_name is defined and tmp_ssh_key_name is defined and ssh_key_name == tmp_ssh_key_name)
       or (ansible_ssh_private_key_file | default('') | length > 0)
 
-- name: "Inventory | Add host to 'postgres_cluster', 'master' groups"
+- name: "Inventory | Add PostgreSQL hosts and their bootstrap roles"
   ansible.builtin.add_host:
     name: "{{ item.private_ip }}"
     groups:
       - postgres_cluster
-      - master
+      - "{{ node_role }}"
+    shard_id: "{{ placement.shard_id | default(omit) }}"
     ansible_ssh_host: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
     ansible_ssh_private_key_file: "{{ ssh_private_key_file | default(None) }}"
     new_node: "{{ item.new_node | default(omit) }}"
     bind_address: "{{ item.private_ip }}"
     public_ip: "{{ item.public_ip | default(omit, true) }}"
     server_zone: "{{ item.zone | default(omit, true) }}"
-  loop: "{{ [ip_addresses[0]] }}" # add the first item in the list
+  loop: "{{ ip_addresses }}"
+  vars:
+    placement: "{{ cloud_server_shards[item.name] if cloud_server_shards else {} }}"
+    node_role: "{{ placement.role | default('master' if node_index == 0 else 'replica') }}"
   loop_control:
+    index_var: node_index
     label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
   changed_when: false
 
-- name: "Inventory | Add host to 'postgres_cluster', 'replica' groups"
-  ansible.builtin.add_host:
-    name: "{{ item.private_ip }}"
-    groups:
-      - postgres_cluster
-      - replica
-    ansible_ssh_host: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
-    ansible_ssh_private_key_file: "{{ ssh_private_key_file | default(None) }}"
-    new_node: "{{ item.new_node | default(omit) }}"
-    bind_address: "{{ item.private_ip }}"
-    public_ip: "{{ item.public_ip | default(omit, true) }}"
-    server_zone: "{{ item.zone | default(omit, true) }}"
-  loop: "{{ ip_addresses[1:] }}" # start with the 2nd item of the list
+# add_host reserves hostname as an alias for the inventory name.
+- name: "Inventory | Set hostname for new PostgreSQL hosts"
+  ansible.builtin.set_fact:
+    hostname: "{{ item.name }}"
+  delegate_to: "{{ item.private_ip | default('localhost') }}"
+  delegate_facts: true
+  loop: "{{ ip_addresses | selectattr('created', 'defined') | selectattr('created') | list }}"
   loop_control:
-    label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
-  when: ip_addresses | length > 1 # only if there is more than one item
-  changed_when: false
+    label: "{{ item.name }}"
+  when:
+    - item is defined
+    - hostvars[item.private_ip].hostname is undefined
+    - item.name is match('(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\Z')
 
 - name: "Inventory | Add host to 'balancers' group"
   ansible.builtin.add_host:

@@ -2,10 +2,10 @@
 ---
 - name: Prepare PostgreSQL CLI password file
   ansible.builtin.import_tasks: "{{ role_path }}/../pgpass/tasks/automation.yml"
-  delegate_to: "{{ groups.master[0] }}"
+  delegate_to: "{{ patroni_bootstrap_host }}"
   run_once: true # noqa run-once
   vars:
-    postgresql_cli_passfile_host: "{{ groups.master[0] }}"
+    postgresql_cli_passfile_host: "{{ patroni_bootstrap_host }}"
   tags: always
 
 - name: Make sure handlers are flushed immediately
@@ -24,9 +24,9 @@
     -d postgres
     -Xc '\du'
   environment:
-    PGPASSFILE: "{{ hostvars[groups.master[0]]._postgresql_cli_passfile_path }}"
+    PGPASSFILE: "{{ hostvars[patroni_bootstrap_host]._postgresql_cli_passfile_path }}"
   register: users_result
-  delegate_to: "{{ groups.master[0] }}"
+  delegate_to: "{{ patroni_bootstrap_host }}"
   changed_when: false
   ignore_errors: true
   tags: users, users_list, cluster_info, cluster_status, point_in_time_recovery
@@ -43,9 +43,9 @@
     -d postgres
     -Xc '\l'
   environment:
-    PGPASSFILE: "{{ hostvars[groups.master[0]]._postgresql_cli_passfile_path }}"
+    PGPASSFILE: "{{ hostvars[patroni_bootstrap_host]._postgresql_cli_passfile_path }}"
   register: dbs_result
-  delegate_to: "{{ groups.master[0] }}"
+  delegate_to: "{{ patroni_bootstrap_host }}"
   changed_when: false
   ignore_errors: true
   tags: databases, db_list, cluster_info, cluster_status, point_in_time_recovery
@@ -54,7 +54,12 @@
   run_once: true
   become: true
   become_user: postgres
-  ansible.builtin.command: patronictl -c /etc/patroni/patroni.yml list
+  ansible.builtin.command:
+    argv: "{{ ['patronictl', '-c', patroni_config_file | default('/etc/patroni/patroni.yml'), 'list'] + selected_scopes }}"
+  vars:
+    selected_scopes: >-
+      {{ autobase_shards.selected_ids | map('string') | map('regex_replace', '^', cluster_name ~ '-shard') | list
+         if autobase_shards.explicit | default(false) else [] }}
   register: patronictl_result
   environment:
     PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
@@ -80,14 +85,15 @@
 - name: Postgres Cluster info
   run_once: true
   ansible.builtin.debug:
-    msg: "{{ patronictl_result.stdout_lines }}"
-  when: patronictl_result.stdout_lines is defined
+    msg: >-
+      {{ (patronictl_result.stdout | regex_replace('[+]\n(?=[+] Cluster:)', '+\n\n')).splitlines() }}
+  when: patronictl_result.stdout is defined
   tags: patroni_status, cluster_info, cluster_status, point_in_time_recovery
 
 # Connection info
 # Note: if the variable 'mask_password' is 'true', do not print the superuser password in connection info.
 
-# if 'cluster_vip' is defined
+# VIP endpoint for deployments without PgDog
 - block:
     # if 'with_haproxy_load_balancing' is 'true'
     - name: Connection info
@@ -121,12 +127,13 @@
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
   when:
+    - not pgdog_install | bool
     - cluster_vip is defined and cluster_vip | length > 0
     - dcs_type == "etcd"
     - (cloud_provider | default('') | length < 1 or not cloud_load_balancer | default(true) | bool)
   tags: conn_info, cluster_info, cluster_status, secrets
 
-# if 'cluster_vip' is not defined
+# Direct endpoints when PgDog is enabled or no VIP is configured
 - block:
     # if 'with_haproxy_load_balancing' is 'true'
     - name: Connection info
@@ -156,11 +163,11 @@
           superuser: "{{ superuser_username }}"
           password: "{{ superuser_password }}"
           connection_string: >-
-            {{ {'pgdog': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres'}
+            {{ ({'pgdog': libpq_postgres_uri ~ '?target_session_attrs=any&connect_timeout=3'}
                if pgdog_install | bool else {
-                 'primary': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_primary_params,
-                 'replica': 'postgresql://' ~ superuser_username ~ '@' ~ libpq_postgres_host_port ~ '/postgres' ~ libpq_replica_params
-               } }}
+                 'primary': libpq_postgres_uri ~ '?target_session_attrs=primary',
+                 'replica': libpq_postgres_uri ~ '?target_session_attrs=standby'
+               }) if postgres_ip_addresses.split(',') | length > 1 else omit }}
       register: connection_info_local_postgres
       when: not with_haproxy_load_balancing | bool
   ignore_errors: true
@@ -192,13 +199,12 @@
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
     database_port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
-    libpq_postgres_host_port: "{{ postgres_ip_addresses.split(',') | map('trim') | map('regex_replace', '$', ':' + database_port | string) | join(',') }}"
-    libpq_load_balance: "{{ '&load_balance_hosts=random' if postgresql_version | int >= 16 else '' }}"
-    # PgDog routes the queries by itself: it accepts writes on every node, regardless of the role of that node.
-    libpq_primary_params: "{{ '' if pgdog_install | bool else '?target_session_attrs=primary' }}"
-    libpq_replica_params: "{{ '' if pgdog_install | bool else '?target_session_attrs=standby' ~ libpq_load_balance }}"
+    libpq_postgres_uri: >-
+      {{ 'postgresql://' ~ superuser_username ~ '@'
+         ~ (postgres_ip_addresses.split(',') | map('trim') | map('regex_replace', '$', ':' + database_port | string) | join(','))
+         ~ '/postgres' }}
   when:
-    - (cluster_vip is not defined or cluster_vip | length < 1)
+    - pgdog_install | bool or cluster_vip is not defined or cluster_vip | length < 1
     - dcs_type == "etcd"
     - (cloud_provider | default('') | length < 1 or not cloud_load_balancer | default(true) | bool)
   tags: conn_info, cluster_info, cluster_status, secrets
@@ -209,12 +215,12 @@
   ansible.builtin.debug:
     msg:
       address: >-
-        {{ 'pgdog.' ~ patroni_cluster_name ~ '.service.' ~ consul_domain if pgdog_install | bool else {
-             'primary': 'master.' ~ patroni_cluster_name ~ '.service.consul',
-             'replica': 'replica.' ~ patroni_cluster_name ~ '.service.consul',
-             'replica_sync': 'sync-replica.' ~ patroni_cluster_name ~ '.service.consul'
+        {{ 'pgdog.' ~ cluster_name ~ '.service.' ~ consul_domain if pgdog_install | bool else {
+             'primary': 'master.' ~ cluster_name ~ '.service.consul',
+             'replica': 'replica.' ~ cluster_name ~ '.service.consul',
+             'replica_sync': 'sync-replica.' ~ cluster_name ~ '.service.consul'
                if synchronous_mode | bool and 'sync-replica' in consul_service_tags else omit,
-             'replica_async': 'async-replica.' ~ patroni_cluster_name ~ '.service.consul'
+             'replica_async': 'async-replica.' ~ cluster_name ~ '.service.consul'
                if synchronous_mode | bool and 'async-replica' in consul_service_tags else omit
            } }}
       port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
@@ -223,7 +229,7 @@
   register: connection_info_consul
   ignore_errors: true
   vars:
-    consul_service_tags: "{{ consul_services | default([]) | selectattr('name', 'equalto', patroni_cluster_name) | map(attribute='tags', default=[]) | flatten }}"
+    consul_service_tags: "{{ consul_services | default([]) | selectattr('name', 'equalto', cluster_name) | map(attribute='tags', default=[]) | flatten }}"
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
   when:
@@ -341,10 +347,10 @@
   register: connection_info_digitalocean
   ignore_errors: true
   vars:
-    load_balancer_primary: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', (patroni_cluster_name if pgdog_install | bool else patroni_cluster_name + '-primary')) | first).ip | default('N/A') }}"
-    load_balancer_replica: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', patroni_cluster_name + '-replica') | first).ip | default('N/A') }}"
-    load_balancer_replica_sync: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', patroni_cluster_name + '-sync') | first).ip | default('N/A') }}"
-    load_balancer_replica_async: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', patroni_cluster_name + '-async') | first).ip | default('N/A') }}"
+    load_balancer_primary: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', (cluster_name if pgdog_install | bool else cluster_name + '-primary')) | first).ip | default('N/A') }}"
+    load_balancer_replica: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', cluster_name + '-replica') | first).ip | default('N/A') }}"
+    load_balancer_replica_sync: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', cluster_name + '-sync') | first).ip | default('N/A') }}"
+    load_balancer_replica_async: "{{ (hostvars['localhost']['digitalocean_load_balancer']['data'] | selectattr('name', 'equalto', cluster_name + '-async') | first).ip | default('N/A') }}"
     database_port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"
@@ -369,14 +375,14 @@
   register: connection_info_hetzner
   ignore_errors: true
   vars:
-    lb_primary_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', (patroni_cluster_name if pgdog_install | bool else patroni_cluster_name + '-primary')) | first).ipv4_address | default('N/A') }}"
-    lb_primary_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', (patroni_cluster_name if pgdog_install | bool else patroni_cluster_name + '-primary')) | first).private_ipv4_address | default('N/A') }}"
-    lb_replica_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-replica') | first).ipv4_address | default('N/A') }}"
-    lb_replica_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-replica') | first).private_ipv4_address | default('N/A') }}"
-    lb_replica_sync_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-sync') | first).ipv4_address | default('N/A') }}"
-    lb_replica_async_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-async') | first).ipv4_address | default('N/A') }}"
-    lb_replica_sync_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-sync') | first).private_ipv4_address | default('N/A') }}"
-    lb_replica_async_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', patroni_cluster_name + '-async') | first).private_ipv4_address | default('N/A') }}"
+    lb_primary_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', (cluster_name if pgdog_install | bool else cluster_name + '-primary')) | first).ipv4_address | default('N/A') }}"
+    lb_primary_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', (cluster_name if pgdog_install | bool else cluster_name + '-primary')) | first).private_ipv4_address | default('N/A') }}"
+    lb_replica_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-replica') | first).ipv4_address | default('N/A') }}"
+    lb_replica_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-replica') | first).private_ipv4_address | default('N/A') }}"
+    lb_replica_sync_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-sync') | first).ipv4_address | default('N/A') }}"
+    lb_replica_async_public: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-async') | first).ipv4_address | default('N/A') }}"
+    lb_replica_sync_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-sync') | first).private_ipv4_address | default('N/A') }}"
+    lb_replica_async_private: "{{ (hostvars['localhost']['hetzner_load_balancer']['hcloud_load_balancer_info'] | selectattr('name', 'equalto', cluster_name + '-async') | first).private_ipv4_address | default('N/A') }}"
     database_port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
     superuser_username: "{{ patroni_superuser_username }}"
     superuser_password: "{{ '********' if mask_password | default(false) | bool else patroni_superuser_password }}"

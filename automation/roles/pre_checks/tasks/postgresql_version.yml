@@ -1,0 +1,5 @@
+---
+- name: Check the supported PostgreSQL major version
+  ansible.builtin.fail:
+    msg: "Set postgresql_version to a PostgreSQL major version of 12 or later. Configured: {{ postgresql_version }}."
+  when: postgresql_version | string is not match('^[0-9]+$') or postgresql_version | int < 12

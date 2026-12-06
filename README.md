@@ -17,10 +17,20 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 **Automate deployment, failover, backup and restore, upgrades, scaling, and more with ease.**
 
 Say goodbye to manual database management 👋
+## PostgreSQL Sharding with Autobase and PgDog
 
-## Documentation
+Sharding enables PostgreSQL to scale horizontally by distributing data and workloads across multiple shards, offering virtually unlimited scalability.
 
-Autobase documentation can be found [here](https://autobase.tech/docs).
+Managing a distributed database spanning dozens or even hundreds of servers is a complex task. Autobase automates the deployment and lifecycle management of the entire infrastructure, making it as easy to manage as a single PostgreSQL cluster.
+
+Each shard is an independent, highly available PostgreSQL cluster powered by Patroni, with its own replication, automatic failover, backup, and recovery.
+
+[PgDog](https://github.com/pgdogdev/pgdog) brings these shards together behind a unified PostgreSQL endpoint, providing transparent query routing, connection pooling, and load balancing.
+
+See the [PgDog deployment guide](./automation/roles/pgdog/README.md) and [example inventory](./automation/inventory.example.yml).
+
+> [!NOTE]
+> PgDog is currently in beta testing and will be enabled by default in Autobase 3.0.
 
 ## Architecture
 
@@ -64,13 +74,11 @@ Autobase supports the following Linux distributions and CPU architectures.
 **CPU architectures:** x86_64 (amd64), aarch64 (arm64).
 
 > [!NOTE]
-> [PgDog](./automation/roles/pgdog/README.md) is currently in beta testing and will be enabled by default in Autobase 3.0.
->
-> It needs glibc 2.39 or newer, so it only runs on Debian 13, Ubuntu 24.04+ and the version 10 releases of the RHEL family.
+> PgDog requires glibc 2.39 or newer and is supported on Debian 13, Ubuntu 24.04 or newer, and version 10 releases of the RHEL family.
 
 ### PostgreSQL Versions
 
-Supported PostgreSQL major versions: 10, 11, 12, 13, 14, 15, 16, 17, 18.
+Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18.
 
 Available PostgreSQL versions depend on the operating system and package repositories.
 

@@ -1,0 +1,20 @@
+---
+- name: Resume client traffic on all PgDog routers
+  ansible.builtin.import_tasks: pgdog_cutover_maintenance.yml
+  vars:
+    pgdog_cutover_state: disabled
+
+- name: Remove the staged PgDog configuration
+  ansible.builtin.file:
+    path: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}/pgdog.toml.pending"
+    state: absent
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['source_cluster'] }}"
+  run_once: true # noqa run-once
+
+- name: Remove the completed PgDog cutover checkpoint
+  ansible.builtin.file:
+    path: "{{ pgdog_cutover_state_file }}"
+    state: absent
+  delegate_to: "{{ pgdog_cutover_coordinator }}"
+  run_once: true # noqa run-once

@@ -84,7 +84,7 @@
   check_mode: false
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
 
 # Stop, if there are no active replicas
 - name: "Pre-Check error. Print physical replication state"
@@ -92,7 +92,7 @@
     msg: "There are no active replica servers (pg_stat_replication returned 0 entries)."
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
     - pg_replication_state.stdout | int == 0
     - not ansible_check_mode
 
@@ -113,7 +113,7 @@
   delay: 5
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
 
 # Stop, if replication lag is high
 - block:

@@ -5,11 +5,12 @@
     regexp: "{{ item.regexp }}"
     replace: "{{ item.replace }}"
   loop:
-    - { regexp: "noloadbalance: false", replace: "noloadbalance: true" }
-    - { regexp: "nosync: false", replace: "nosync: true" }
-    - { regexp: "nofailover: false", replace: "nofailover: true" }
+    - { regexp: "noloadbalance: false", replace: "noloadbalance: true", tag: "noloadbalance" }
+    - { regexp: "nosync: false", replace: "nosync: true", tag: "nosync" }
+    - { regexp: "nofailover: false", replace: "nofailover: true", tag: "nofailover" }
   loop_control:
     label: "{{ item.replace }}"
+  when: item.tag != 'noloadbalance' or not pgdog_install | bool
 
 - name: Reload patroni service
   ansible.builtin.systemd:
@@ -30,6 +31,7 @@
   delay: 2
   environment:
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
+  when: not pgdog_install | bool
 
 - name: Wait for active transactions to complete
   become: true

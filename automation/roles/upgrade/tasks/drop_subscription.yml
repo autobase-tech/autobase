@@ -53,7 +53,7 @@
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  ignore_errors: true
+  ignore_errors: "{{ not logical_pgdog_cutover | default(false) }}"
   when:
     - inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
     - patroni_cluster_leader | default(false) | bool

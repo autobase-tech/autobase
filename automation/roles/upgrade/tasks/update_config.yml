@@ -7,6 +7,13 @@
     dest: "{{ patroni_config_file }}.bkp"
     remote_src: true
 
+- name: Record the upgrade primary alongside the rollback configuration
+  ansible.builtin.copy:
+    content: "{{ patroni_shard_primaries | first }}\n"
+    dest: "{{ patroni_config_file }}.bkp.primary"
+    mode: "0600"
+  when: autobase_shards is defined
+
 - name: Remove patroni.dynamic.json file
   ansible.builtin.file:
     path: "{{ pg_old_datadir }}/patroni.dynamic.json"
@@ -26,40 +33,6 @@
     label: "{{ item.replace }}"
 
 # Prepare the parameters for PostgreSQL (removed or renamed parameters).
-
-- block: # replacement_sort_tuples (removed in the PG 11)
-    # check if the replacement_sort_tuples parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'replacement_sort_tuples' parameter is specified"
-      ansible.builtin.command: grep replacement_sort_tuples {{ patroni_config_file }}
-      register: replacement_sort_tuples_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the replacement_sort_tuples parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'replacement_sort_tuples'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)replacement_sort_tuples:.*'
-        state: absent
-      when: replacement_sort_tuples_output.stdout | length > 0
-  when: pg_old_version|int <= 10 and pg_new_version|int >= 11
-
-- block: # default_with_oids (removed in the PG 12)
-    # check if the default_with_oids parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'default_with_oids' parameter is specified"
-      ansible.builtin.command: grep default_with_oids {{ patroni_config_file }}
-      register: default_with_oids_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the default_with_oids parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'default_with_oids'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)default_with_oids:.*'
-        state: absent
-      when: default_with_oids_output.stdout | length > 0
-  when: pg_old_version|int <= 11 and pg_new_version|int >= 12
 
 - block: # wal_keep_segments (removed in the PG 13)
     # check if the wal_keep_segments parameter is specified in the patroni.yml
