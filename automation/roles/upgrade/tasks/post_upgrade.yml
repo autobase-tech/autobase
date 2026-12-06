@@ -284,3 +284,8 @@
   ansible.builtin.file:
     path: "{{ _postgresql_cli_passfile_path }}.upgrade"
     state: absent
+
+- name: Clean up temporary SSH keys used for upgrade replication
+  ansible.builtin.include_tasks: ssh-keys-cleanup.yml
+  vars:
+    ssh_key_user: postgres

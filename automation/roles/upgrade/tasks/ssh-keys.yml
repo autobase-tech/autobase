@@ -40,6 +40,30 @@
     flat: true
   changed_when: false
 
+- name: Preserve authorized_keys before adding temporary upgrade keys
+  when: not (enable_ssh_key_based_authentication | default(false) | bool)
+  block:
+    - name: Check for an existing authorized_keys file
+      ansible.builtin.stat:
+        path: "~{{ ssh_key_user }}/.ssh/authorized_keys"
+      register: pg_upgrade_authorized_keys_stat
+
+    - name: Back up the original authorized_keys file
+      ansible.builtin.copy:
+        src: "~{{ ssh_key_user }}/.ssh/authorized_keys"
+        dest: "~{{ ssh_key_user }}/.ssh/authorized_keys.pg_upgrade.bak"
+        remote_src: true
+        force: false
+        mode: "0600"
+      when: pg_upgrade_authorized_keys_stat.stat.exists
+
+    - name: Create an empty backup when authorized_keys did not exist
+      ansible.builtin.file:
+        path: "~{{ ssh_key_user }}/.ssh/authorized_keys.pg_upgrade.bak"
+        state: touch
+        mode: "0600"
+      when: not pg_upgrade_authorized_keys_stat.stat.exists
+
 - name: Add public SSH keys to authorized_keys
   ansible.posix.authorized_key:
     user: "{{ ssh_key_user }}"
