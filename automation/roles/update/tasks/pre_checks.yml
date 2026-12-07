@@ -1,22 +1,6 @@
 ---
-- name: "[Pre-Check] Make sure that update_package_pins are supported"
-  ansible.builtin.fail:
-    msg: "update_package_pins must be a dictionary of package names and versions, and is supported on Debian and Ubuntu only."
-  when:
-    - update_package_pins | default({}) | length > 0
-    - update_package_pins is not mapping or ansible_os_family != "Debian"
-
-- name: "[Pre-Check] Make sure that the package names and versions of update_package_pins are valid"
-  ansible.builtin.fail:
-    msg: "update_package_pins: invalid package names or versions: {{ invalid_package_pins | join(', ') }}"
-  vars:
-    package_pin_pattern: '^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)? [A-Za-z0-9.+~:*-]+\Z' # 'name version'
-    invalid_package_pins: >-
-      {{ update_package_pins.keys() | zip(update_package_pins.values()) | map('join', ' ')
-         | reject('match', package_pin_pattern) | list }}
-  when:
-    - update_package_pins | default({}) | length > 0
-    - invalid_package_pins | length > 0
+- name: Validate the package pins
+  ansible.builtin.import_tasks: validate_package_pins.yml
 
 # Runs before the checks of the cluster: after a long wait for the backup, they see the current state.
 - name: "[Pre-Check] Make sure that no backup is running (wait up to {{ max_backup_wait_sec | default(0) | int }} seconds)"

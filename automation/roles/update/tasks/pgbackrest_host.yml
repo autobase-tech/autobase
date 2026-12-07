@@ -40,6 +40,7 @@
         - name: Pin the package versions on pgbackrest server
           ansible.builtin.include_tasks: package_pins.yml
           run_once: true
+          when: ansible_os_family == "Debian"
           vars:
             package_pins_state: present
             package_pins_host: "{{ pgbackrest_delegate }}"

@@ -44,7 +44,7 @@ For example, update production to the package versions that were installed and t
 How it works:
 
 - `update_package_pins` is a dictionary `package: version`. The version includes the epoch, if any (`1:9.2p1-2+deb12u9`); `*` matches any characters (`18.7-*`).
-- Before the update, the pins are written to `/etc/apt/preferences.d/autobase-update.pref` on all nodes, and on the pgBackRest repository host for the update of the pgbackrest package. After the update, they are removed, unless `update_package_pins_keep` is `true`. If the update stops with an error, they stay until the next run of `update_pgcluster`, which replaces them with its own pins or removes them.
+- Each database node gets `/etc/apt/preferences.d/autobase-update.pref` at the start of its package update. The same update stage removes the file when it completes, unless `update_package_pins_keep` is `true`. This also applies when running `--tags update-secondary` or `--tags update-primary` on its own. If a node's update stops with an error, the file can remain until its next package update replaces or removes it. On a dedicated pgBackRest repository host, the pins apply during the pgBackRest package update.
 - A package whose pinned version is not available keeps the version installed on the node, and a package is never downgraded. Packages that are not in the list are updated as usual.
 
 #### Variables
@@ -89,14 +89,13 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 - Make sure there are no long-running transactions
   - no more than `max_transaction_sec`
   - Stop, if long-running transactions detected
-- Pin the package versions (if `update_package_pins`)
-  - Write the apt preferences on all nodes, or remove the ones left by a failed update
 - Update the pgBackRest package on the backup server (Dedicated Repository Host).
   - Note: This task runs only if the backup host is specified in the 'pgbackrest' group in the inventory file, and the variable `target` is set to '`system`'.
   - Note: With `update_package_pins`, the pins are written on the backup server for this task and removed after it (unless `update_package_pins_keep`).
 
 #### 2. UPDATE: Secondary (one by one)
 
+- Set the APT pins on the replica being updated, or clear existing pins when the package update has no pins.
 - Stop read-only traffic
   - Enable `noloadbalance`, `nosync`, `nofailover` parameters in the patroni.yml
   - Reload patroni service
@@ -130,10 +129,12 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
   - Make sure replica endpoint is available
   - Wait N minutes for caches to warm up after reboot
     - Note: variable `reboot_host_post_delay`
+- Remove the APT pins unless `update_package_pins_keep` is `true`.
 - Perform the same steps for the next replica server.
 
 #### 3. UPDATE: Primary
 
+- Set the APT pins on the primary, or clear existing pins when the package update has no pins.
 - Switchover Patroni leader role
   - Note: Skipped for a single-node cluster.
   - Perform switchover of the leader for the Patroni cluster
@@ -171,10 +172,10 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
   - Disable `noloadbalance`, `nosync`, `nofailover` parameters in the patroni.yml
   - Reload patroni service
   - Make sure replica endpoint is available
+- Remove the APT pins unless `update_package_pins_keep` is `true`.
 
 #### 4. POST-UPDATE: Update extensions
 
-- Remove the package pins (if `update_package_pins`, unless `update_package_pins_keep`)
 - Update extensions
   - Get the current Patroni Cluster Leader Node
   - Get a list of databases
