@@ -8,11 +8,17 @@
 # Both priorities exceed the 990 assigned by APT::Default-Release and stay below the downgrade threshold of 1000.
 {% set installed_packages = package_pins_installed | default(ansible_facts.packages | default({})) %}
 {% for name, version in update_package_pins | dictsort %}
+{% set base_name, _, architecture = name.partition(':') %}
+{% set installed = installed_packages.get(name, []) %}
+{% if architecture %}
+{# The APT cache uses the unqualified name for native packages. #}
+{% set installed = installed + (installed_packages.get(base_name, []) | selectattr('arch', 'equalto', architecture) | list) %}
+{% endif %}
 
 Package: {{ name }}
 Pin: version {{ version }}
 Pin-Priority: 999
-{% for installed_version in installed_packages.get(name, []) | map(attribute='version') | unique %}
+{% for installed_version in installed | map(attribute='version') | unique %}
 {% if installed_version != version | string %}
 
 Package: {{ name }}

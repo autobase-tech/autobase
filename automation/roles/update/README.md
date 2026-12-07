@@ -33,8 +33,8 @@ For example, update production to the package versions that were installed and t
 1. Get the versions of the installed packages on a node of the tested cluster:
 
    ```bash
-   dpkg-query --show --showformat='${db:Status-Abbrev} ${Package} ${Version}\n' \
-     | awk 'BEGIN {print "update_package_pins:"} $1 == "ii" && !seen[$2]++ {printf "  %s: \"%s\"\n", $2, $3}' > pins.yml
+   dpkg-query --show --showformat='${db:Status-Abbrev} ${binary:Package} ${Version}\n' \
+     | awk 'BEGIN {print "update_package_pins:"} $1 == "ii" {printf "  \"%s\": \"%s\"\n", $2, $3}' > pins.yml
    ```
 
 2. Update the cluster with these versions (`update_package_pins`):
@@ -43,7 +43,7 @@ For example, update production to the package versions that were installed and t
 
 How it works:
 
-- `update_package_pins` is a dictionary `package: version`. The version includes the epoch, if any (`1:9.2p1-2+deb12u9`); `*` matches any characters (`18.7-*`).
+- `update_package_pins` is a dictionary `package: version`. Package names can include an architecture suffix, for example `libc6:i386`. The version includes the epoch, if any (`1:9.2p1-2+deb12u9`); `*` matches any characters (`18.7-*`).
 - Each database node gets `/etc/apt/preferences.d/autobase-update.pref` at the start of its package update. The same update stage removes the file when it completes, unless `update_package_pins_keep` is `true`. This also applies when running `--tags update-secondary` or `--tags update-primary` on its own. If a node's update stops with an error, the file can remain until its next package update replaces or removes it. On a dedicated pgBackRest repository host, the pins apply during the pgBackRest package update.
 - A package whose pinned version is not available keeps the version installed on the node, and a package is never downgraded. Packages that are not in the list are updated as usual.
 
