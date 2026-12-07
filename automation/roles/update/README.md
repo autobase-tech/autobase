@@ -33,8 +33,8 @@ For example, update production to the package versions that were installed and t
 1. Get the versions of the installed packages on a node of the tested cluster:
 
    ```bash
-   dpkg-query --show --showformat='${db:Status-Abbrev} ${binary:Package} ${Version}\n' \
-     | awk 'BEGIN {print "update_package_pins:"} $1 == "ii" {printf "  \"%s\": \"%s\"\n", $2, $3}' > pins.yml
+   dpkg-query --show --showformat='${db:Status-Status} ${binary:Package} ${Version}\n' \
+     | awk 'BEGIN {print "update_package_pins:"} $1 == "installed" {printf "  \"%s\": \"%s\"\n", $2, $3}' > pins.yml
    ```
 
 2. Update the cluster with these versions (`update_package_pins`):
