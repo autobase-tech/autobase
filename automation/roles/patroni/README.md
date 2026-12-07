@@ -133,7 +133,7 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 Requirements:
 
 1. the cluster name for standby cluster must be unique (see `cluster_name`)
-2. the IP addresses (or network) of the standby cluster servers must be added to the pg_hba.conf of the Main Cluster (see 'postgresql_pg_hba' variable).
+2. for streaming replication, the IP addresses (or network) of the standby cluster servers must be added to the source cluster's `pg_hba.conf` (see `postgresql_pg_hba`).
 
 Custom methods selected in `patroni_standby_cluster.create_replica_methods` must also be listed in `patroni_create_replica_methods`,
 so their command definitions are included in the generated Patroni configuration.
@@ -154,7 +154,9 @@ patroni_standby_cluster:
 
 In this example, both the standby leader and regular replicas are created from the pgBackRest repository.
 With `pgbackrest_install: true`, the shared `restore_command` is configured automatically.
-Set `patroni_standby_cluster.restore_command` only if the standby cluster needs a different command.
+For archive-only recovery, set `patroni_standby_cluster.restore_command` and omit `host`.
+Use the PostgreSQL credentials from the source cluster. When deploying from an empty data directory,
+configure a replica creation method that can restore a base backup without an upstream leader (`no_leader`).
 
 ### Slots Configuration
 

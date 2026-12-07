@@ -1,0 +1,4 @@
+---
+patroni_standby_cluster_enabled: >-
+  {{ patroni_standby_cluster.host | default('', true) | length > 0
+     or patroni_standby_cluster.restore_command | default('', true) | length > 0 }}
