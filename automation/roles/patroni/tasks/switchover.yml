@@ -12,18 +12,15 @@
   changed_when: false
   check_mode: false
 
-# Wait for sync standby to be available when synchronous_mode is enabled
-# This prevents "can not find sync_standby" error during switchover.
 # After nosync: false is restored, it may take time for PostgreSQL to re-establish
-# the replica as a synchronous standby. We wait up to 5 minutes (60 retries x 5 seconds).
-# The /sync endpoint returns HTTP 200 only when a node is a synchronous standby.
+# the replica as a synchronous or quorum standby. Wait up to 5 minutes per replica.
 - name: Wait for synchronous standby to be available
   ansible.builtin.uri:
     url: >-
       {{ patroni_restapi_protocol | default('https') }}://{{ hostvars[replica].patroni_restapi_connect_addr
         | default(hostvars[replica].patroni_bind_address
         | default(hostvars[replica].bind_address, true),true) }}:{{ patroni_restapi_port
-        | default('8008') }}/sync
+        | default('8008') }}/{{ 'quorum' if patroni_switchover_quorum_mode else 'sync' }}
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
   register: patroni_sync_check
@@ -40,8 +37,10 @@
   until: (patroni_sync_check.status | default(0)) == 200
   retries: 60
   delay: 5
+  vars:
+    patroni_switchover_quorum_mode: "{{ synchronous_mode | default(false) | string | lower == 'quorum' }}"
   when:
-    - synchronous_mode | default(false) | bool
+    - patroni_switchover_quorum_mode or synchronous_mode | default(false, true) | bool
     - patroni_leader_result.status | default(0) == 200
 
 - name: Execute CHECKPOINT before switchover
