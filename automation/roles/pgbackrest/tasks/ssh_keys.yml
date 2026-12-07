@@ -91,7 +91,7 @@
     - hostvars[item].get('postgres_cluster_sshkey') is not none
     - hostvars[item].get('postgres_cluster_sshkey', {}).get('content', '') | length > 0
 
-# if 'backup-standby' are specified in pgbackrest_conf.global
+# Configure SSH between database servers for backups from standbys.
 - name: ssh_keys | Add ssh keys in "~postgres/.ssh/authorized_keys" on database servers
   ansible.posix.authorized_key:
     user: postgres
@@ -100,7 +100,7 @@
   loop: "{{ patroni_shard_hosts }}"
   when:
     - "'postgres_cluster' in group_names"
-    - pgbackrest_conf.global | selectattr('option', 'equalto', 'backup-standby') | map(attribute='value') | list | last | default('') == 'y'
+    - pgbackrest_conf.global | selectattr('option', 'equalto', 'backup-standby') | map(attribute='value') | list | last | default('') in ['y', 'prefer']
     - hostvars[item].get('postgres_cluster_sshkey') is not none
     - hostvars[item].get('postgres_cluster_sshkey', {}).get('content', '') | length > 0
 

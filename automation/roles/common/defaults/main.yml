@@ -1013,7 +1013,7 @@ pgbackrest_conf:
     - { option: "archive-async", value: "y" } # Enables asynchronous WAL archiving (details: https://pgbackrest.org/user-guide.html#async-archiving)
     - { option: "archive-get-queue-max", value: "1GiB" }
   #    - { option: "archive-push-queue-max", value: "100GiB" }
-  #    - { option: "backup-standby", value: "y" } # When set to 'y', standby servers will be automatically added to the stanza section.
+  #    - { option: "backup-standby", value: "y" } # Set to 'y' or 'prefer' to add standby servers to the stanza section automatically.
   #    - { option: "", value: "" }
   stanza: # [stanza_name] section
     - { option: "process-max", value: "4" }
