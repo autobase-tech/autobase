@@ -231,11 +231,11 @@
     - pgbackrest_repo_host | length > 0
   tags: pgbackrest, pgbackrest_conf
 
-# if 'pgbackrest_repo_host' or 'backup-standby' are specified
+# Configure SSH for a dedicated backup server or for backups from standbys.
 - ansible.builtin.import_tasks: ssh_keys.yml
   when:
     - (pgbackrest_repo_host is defined and pgbackrest_repo_host | length > 0) or
-      (pgbackrest_conf.global | selectattr('option', 'equalto', 'backup-standby') | map(attribute='value') | list | last | default('') == 'y')
+      (pgbackrest_conf.global | selectattr('option', 'equalto', 'backup-standby') | map(attribute='value') | list | last | default('') in ['y', 'prefer'])
     - not ansible_check_mode
   tags: pgbackrest, pgbackrest_ssh_keys
 
