@@ -125,15 +125,17 @@ bootstrap:
       {% for parameter in postgresql_parameters_dcs %}
         {{ parameter.option }}: "{{ parameter.value }}"
       {% endfor %}
-    {% if patroni_standby_cluster.host is defined and patroni_standby_cluster.host | length > 0 %}
+    {% if patroni_standby_cluster_enabled %}
     standby_cluster:
+      {% if patroni_standby_cluster.host | default('', true) | length > 0 %}
       host: {{ patroni_standby_cluster.host }}
-      port: {{ patroni_standby_cluster.port }}
-      {% if patroni_standby_cluster.primary_slot_name is defined and patroni_standby_cluster.primary_slot_name | length > 0 %}
+      port: {{ patroni_standby_cluster.port | default(5432, true) }}
+        {% if patroni_standby_cluster.primary_slot_name | default('', true) | length > 0 %}
       primary_slot_name: {{ patroni_standby_cluster.primary_slot_name }}
+        {% endif %}
       {% endif %}
-      {% if patroni_standby_cluster.restore_command is defined and patroni_standby_cluster.restore_command | length > 0 %}
-      restore_command: {{ patroni_standby_cluster.restore_command }}
+      {% if patroni_standby_cluster.restore_command | default('', true) | length > 0 %}
+      restore_command: {{ patroni_standby_cluster.restore_command | to_json }}
       {% endif %}
       {% if patroni_standby_cluster.recovery_min_apply_delay is defined and patroni_standby_cluster.recovery_min_apply_delay | length > 0 %}
       recovery_min_apply_delay: {{ patroni_standby_cluster.recovery_min_apply_delay }}
