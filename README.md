@@ -17,6 +17,16 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 **Automate deployment, failover, backup and restore, upgrades, scaling, and more with ease.**
 
 Say goodbye to manual database management 👋
+
+## Try Autobase Platform
+
+Run a self-hosted PostgreSQL platform in your own infrastructure.
+Start free with all platform features for up to 2 clusters
+
+- [Install Autobase Platform](https://autobase.tech/docs?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top#getting-started)
+- [Try Live Demo](https://demo.autobase.tech/?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top)
+- [View Pricing](https://autobase.tech/pricing?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top)
+
 ## PostgreSQL Sharding with Autobase and PgDog
 
 Sharding enables PostgreSQL to scale horizontally by distributing data and workloads across multiple shards, offering virtually unlimited scalability.
@@ -44,7 +54,7 @@ You can deploy PostgreSQL clusters using Autobase Platform (UI), the Ansible Col
 
 ### Autobase Platform (UI)
 
-- [Autobase Platform](./console/README.md) - an internal database platform for PostgreSQL, bringing the managed database experience of DBaaS into your own infrastructure.
+- [Autobase Platform](https://autobase.tech/docs?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_getting_started#getting-started) - an internal database platform for PostgreSQL, bringing the managed database experience of DBaaS into your own infrastructure.
 
 ### Ansible Collection
 
