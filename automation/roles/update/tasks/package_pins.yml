@@ -1,0 +1,33 @@
+---
+# apt preferences of update_package_pins: written before the update (package_pins_state: present)
+# and removed after it (absent), unless update_package_pins_keep.
+# A run without pins also removes the file left by a failed or a kept run.
+# package_pins_host: the host to write them on (default: this host).
+# package_pins_installed: the packages installed on it (default: ansible_facts.packages of this host).
+- name: Validate the package pins before writing them
+  ansible.builtin.import_tasks: validate_package_pins.yml
+  when: package_pins_state == 'present'
+
+- block:
+    - name: Pin the package versions (update_package_pins)
+      ansible.builtin.template:
+        src: package_pins.pref.j2
+        dest: "{{ package_pins_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - package_pins_state == 'present'
+        - update_package_pins | length > 0
+
+    - name: Remove the package pins
+      ansible.builtin.file:
+        path: "{{ package_pins_file }}"
+        state: absent
+      when: package_pins_state == 'absent' or update_package_pins | length < 1
+  become: true
+  become_user: root
+  delegate_to: "{{ package_pins_host | default(inventory_hostname) }}"
+  vars:
+    package_pins_file: /etc/apt/preferences.d/autobase-update.pref
+  when: ansible_os_family == "Debian"

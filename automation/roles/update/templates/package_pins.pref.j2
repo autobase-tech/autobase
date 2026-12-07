@@ -1,0 +1,45 @@
+# {{ ansible_managed }}
+{% if update_package_pins_keep | default(false) | bool %}
+# update_package_pins of update_pgcluster (update_package_pins_keep): the next update replaces or removes them.
+{% else %}
+# update_package_pins of update_pgcluster: removed when the update completes.
+{% endif %}
+# A package whose pinned version is not available keeps the version installed on this host.
+# Both priorities exceed the 990 assigned by APT::Default-Release and stay below the downgrade threshold of 1000.
+{% set installed_packages = package_pins_installed | default(ansible_facts.packages | default({})) %}
+{% for name, version in update_package_pins | dictsort %}
+
+Package: {{ name }}
+Pin: version {{ version }}
+Pin-Priority: 999
+{% set base_name, _, architecture = name.partition(':') %}
+{% if architecture == 'any' %}
+{% set fallback_names = installed_packages | select('match', '^' ~ (base_name | regex_escape) ~ '(:|$)') | list %}
+{% else %}
+{% set fallback_names = [name] %}
+{% endif %}
+{% for fallback_name in fallback_names %}
+{% set installed = installed_packages.get(fallback_name, []) %}
+{# The APT cache uses the unqualified name for native packages. #}
+{% if architecture == 'native' %}
+{% set installed = installed + installed_packages.get(base_name, []) %}
+{% elif architecture and architecture != 'any' %}
+{% set installed = installed + (installed_packages.get(base_name, []) | selectattr('arch', 'equalto', architecture) | list) %}
+{% endif %}
+{% for installed_version in installed | map(attribute='version') | unique %}
+{% if installed_version != version | string %}
+
+Package: {{ fallback_name }}
+Pin: version {{ installed_version }}
+Pin-Priority: 998
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% endfor %}
+{# APT uses the first matching record. Allow all pinned and installed versions before denying the rest. #}
+{% for name in update_package_pins | sort %}
+
+Package: {{ name }}
+Pin: version *
+Pin-Priority: -1
+{% endfor %}

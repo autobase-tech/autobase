@@ -159,6 +159,14 @@
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
   tasks:
+    - name: Pin the package versions
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: present
+      when: target | default('postgres') in ['postgres', 'patroni', 'system']
+
     - name: Stop read-only traffic
       ansible.builtin.include_role:
         name: vitabaks.autobase.update
@@ -208,6 +216,16 @@
         name: vitabaks.autobase.update
         tasks_from: start_traffic
       when: target | default('postgres') != 'pgdog'
+
+    - name: Remove the package pins
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: absent
+      when:
+        - target | default('postgres') in ['postgres', 'patroni', 'system']
+        - not update_package_pins_keep | default(false) | bool
   tags:
     - update
     - update-secondary
@@ -223,6 +241,14 @@
   roles:
     - vitabaks.autobase.common
   tasks:
+    - name: Pin the package versions
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: present
+      when: target | default('postgres') in ['postgres', 'patroni', 'system']
+
     - name: "Switchover Patroni leader role"
       ansible.builtin.include_role:
         name: vitabaks.autobase.patroni
@@ -280,6 +306,16 @@
         name: vitabaks.autobase.update
         tasks_from: start_traffic
       when: target | default('postgres') != 'pgdog'
+
+    - name: Remove the package pins
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.update
+        tasks_from: package_pins
+      vars:
+        package_pins_state: absent
+      when:
+        - target | default('postgres') in ['postgres', 'patroni', 'system']
+        - not update_package_pins_keep | default(false) | bool
   tags:
     - update
     - update-primary
