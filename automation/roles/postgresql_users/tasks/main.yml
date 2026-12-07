@@ -20,7 +20,7 @@
   when:
     - postgresql_users_normalized | length > 0
     - postgresql_users_password_generation | default('disabled') == 'on_create'
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
   tags: postgresql_users, secrets
 
 - name: Select primaries that provision application credentials
@@ -31,7 +31,7 @@
     - shard_id is defined
     - postgresql_users_normalized | length > 0
     - postgresql_users_password_generation != 'disabled'
-    - patroni_standby_cluster.host | default('') | length < 1
+    - not patroni_standby_cluster_enabled
   tags: postgresql_users, secrets
 
 # Build the complete loop input in one step. Generated passwords remain in the
@@ -67,7 +67,7 @@
   no_log: true
   when:
     - postgresql_users_normalized | length > 0
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
     - shard_id is undefined or postgresql_users_password_generation == 'disabled' or inventory_hostname == postgresql_users_credential_source
   tags: postgresql_users, secrets
 
@@ -79,7 +79,7 @@
     - shard_id is defined
     - postgresql_users_normalized | length > 0
     - postgresql_users_password_generation != 'disabled'
-    - patroni_standby_cluster.host | default('') | length < 1
+    - not patroni_standby_cluster_enabled
   tags: postgresql_users, secrets
 
 - name: Create or modify PostgreSQL users
@@ -108,7 +108,7 @@
     label: "{{ item.name }}"
   when:
     - postgresql_users_normalized | length > 0
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
   tags: postgresql_users, secrets
 
 # Export only passwords known in this run. Skipping an existing user with an empty
@@ -190,6 +190,6 @@
     label: "{{ item.name }}"
   when:
     - item.role | default('') | length > 0
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
     - not ansible_check_mode # Users are not actually created in check mode, so membership would fail
   tags: postgresql_users

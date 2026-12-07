@@ -40,5 +40,5 @@
   when:
     - postgres_exporter_install | bool or pgbouncer_exporter_install | bool
     - prometheus_exporters_db_user != patroni_superuser_username # an existing superuser is used as is
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
     - inventory_hostname == prometheus_exporters_db_primary_host

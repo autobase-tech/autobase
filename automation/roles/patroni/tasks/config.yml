@@ -140,35 +140,28 @@
         user: "{{ patroni_restapi_username | default(omit) }}"
         password: "{{ patroni_restapi_password | default(omit) }}"
         body: >-
-          {
-            "standby_cluster": {
-              "host": {{ patroni_standby_cluster.host | to_json }},
-              "port": {{ patroni_standby_cluster.port | to_json }},
-              "primary_slot_name": {{ patroni_standby_cluster.primary_slot_name | default(none, true) | to_json }},
-              "restore_command": {{ patroni_standby_cluster.restore_command | default(none, true) | to_json }},
-              "recovery_min_apply_delay": {{ patroni_standby_cluster.recovery_min_apply_delay | default(none, true) | to_json }}
-            }
-          }
+          {{ {'standby_cluster': patroni_standby_cluster_desired if standby_dcs else
+              (patroni_standby_cluster_desired | dict2items | rejectattr('value', 'none') | list | items2dict)} }}
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
       changed_when: true
       vars:
+        standby_dcs: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster') | default({}, true) }}"
+        standby_source_host: "{{ patroni_standby_cluster.host | default(none, true) }}"
         patroni_standby_cluster_current:
-          host: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster', {}).get('host', '') }}"
-          port: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster', {}).get('port', '') | string }}"
-          primary_slot_name: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster', {}).get('primary_slot_name') | default(none, true) }}"
-          restore_command: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster', {}).get('restore_command') | default(none, true) }}"
-          recovery_min_apply_delay: >-
-            {{ (patroni_dcs_config.json | default({})).get('standby_cluster', {}).get('recovery_min_apply_delay') | default(none, true) }}
+          host: "{{ standby_dcs.host | default(none, true) }}"
+          port: "{{ (standby_dcs.port | int) if standby_dcs.port | default(false) else none }}"
+          primary_slot_name: "{{ standby_dcs.primary_slot_name | default(none, true) }}"
+          restore_command: "{{ standby_dcs.restore_command | default(none, true) }}"
+          recovery_min_apply_delay: "{{ standby_dcs.recovery_min_apply_delay | default(none, true) }}"
         patroni_standby_cluster_desired:
-          host: "{{ patroni_standby_cluster.host }}"
-          port: "{{ patroni_standby_cluster.port | string }}"
-          primary_slot_name: "{{ patroni_standby_cluster.primary_slot_name | default(none, true) }}"
+          host: "{{ standby_source_host }}"
+          port: "{{ (patroni_standby_cluster.port | default(5432, true) | int) if standby_source_host else none }}"
+          primary_slot_name: "{{ (patroni_standby_cluster.primary_slot_name | default(none, true)) if standby_source_host else none }}"
           restore_command: "{{ patroni_standby_cluster.restore_command | default(none, true) }}"
           recovery_min_apply_delay: "{{ patroni_standby_cluster.recovery_min_apply_delay | default(none, true) }}"
       when:
-        - patroni_standby_cluster.host is defined
-        - patroni_standby_cluster.host | length > 0
+        - patroni_standby_cluster_enabled
         - patroni_standby_cluster_current != patroni_standby_cluster_desired
 
     - name: Delete standby cluster from DCS (if any)
@@ -183,7 +176,7 @@
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
       changed_when: true
       when:
-        - patroni_standby_cluster.host is not defined or patroni_standby_cluster.host | length < 1
+        - not patroni_standby_cluster_enabled
         - "'standby_cluster' in (patroni_dcs_config.json | default({}))"
 
     - name: Update permanent slots in DCS

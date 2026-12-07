@@ -590,7 +590,7 @@
           become_user: postgres
       when:
         - inventory_hostname == patroni_bootstrap_host
-        - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+        - not patroni_standby_cluster_enabled
 
     - name: Prepare PostgreSQL | check PostgreSQL is started
       become: true
@@ -880,7 +880,9 @@
       delay: 30
       changed_when: false
       failed_when: false
-      when: patroni_cluster_bootstrap_method == "wal-g"
+      when:
+        - patroni_cluster_bootstrap_method == "wal-g"
+        - not patroni_standby_cluster_enabled
 
     - name: Wait for the standby cluster initialization to complete
       ansible.builtin.uri:
@@ -895,7 +897,7 @@
       environment:
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
       when:
-        - (patroni_standby_cluster.host is defined and patroni_standby_cluster.host | length > 0)
+        - patroni_standby_cluster_enabled
         - not ansible_check_mode
 
     - name: Check PostgreSQL is started and accepting connections
@@ -921,7 +923,7 @@
       environment:
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
       when:
-        - (patroni_standby_cluster.host is not defined or patroni_standby_cluster.host | length < 1)
+        - not patroni_standby_cluster_enabled
         - not ansible_check_mode
   when: inventory_hostname == patroni_bootstrap_host
   tags: patroni, patroni_start_master, point_in_time_recovery
@@ -1047,7 +1049,7 @@
     - patroni_cluster_bootstrap_method != "initdb"
     - (pgbackrest_install | bool or wal_g_install | bool)
     - (cluster_scaling is not defined or not cluster_scaling | bool)
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
   become: true
   become_user: postgres
   tags: patroni, point_in_time_recovery
