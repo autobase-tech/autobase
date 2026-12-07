@@ -47,6 +47,8 @@ How it works:
 - Each database node gets `/etc/apt/preferences.d/autobase-update.pref` at the start of its package update. The same update stage removes the file when it completes, unless `update_package_pins_keep` is `true`. This also applies when running `--tags update-secondary` or `--tags update-primary` on its own. If a node's update stops with an error, the file can remain until its next package update replaces or removes it. On a dedicated pgBackRest repository host, the pins apply during the pgBackRest package update.
 - A package whose pinned version is not available keeps the version installed on the node, and a package is never downgraded. Packages that are not in the list are updated as usual.
 
+**Dedicated pgBackRest repository host.** Before updating, verify that every database node and the repository host can install the intended pgBackRest version or already run it. If the pinned version is missing on some hosts, they can keep their installed version while the others upgrade. A version mismatch stops WAL archiving and backups. After the update, confirm that `pgbackrest version` matches on all hosts and that WAL archiving is working. [pgBackRest upgrade guide](https://pgbackrest.org/user-guide.html#upgrade)
+
 #### Variables
 
 | Variable | Default | Description |
