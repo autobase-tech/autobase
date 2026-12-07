@@ -22,7 +22,7 @@
     - name: Install setuptools
       ansible.builtin.pip:
         name: setuptools<66.0.0 # https://github.com/pypa/setuptools/issues/3772
-        state: latest
+        state: present # Reuse a compatible setuptools installed by the OS package manager.
         executable: pip3
         extra_args: "--trusted-host=pypi.python.org --trusted-host=pypi.org --trusted-host=files.pythonhosted.org"
         umask: "0022"
