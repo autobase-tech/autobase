@@ -60,7 +60,7 @@
           }}
         new_etcd_nodes: >-
           {{
-            (groups['etcd_cluster'] | default([]))
+            (groups.get('etcd_cluster', []) if not (dcs_exists | default(false) | bool) else [])
             | map('extract', hostvars)
             | selectattr('new_node', 'defined')
             | selectattr('new_node')
