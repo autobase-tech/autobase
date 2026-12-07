@@ -17,7 +17,7 @@ This enables all the endpoints available for the components of the cluster:
 | System | `http://NODE:9100/metrics` ([node_exporter](https://github.com/prometheus/node_exporter)) | `node_exporter_install` |
 | PostgreSQL | `http://NODE:9187/metrics` ([postgres_exporter](https://github.com/prometheus-community/postgres_exporter)) | `postgres_exporter_install` |
 | PgBouncer | `http://NODE:9127/metrics` ([pgbouncer_exporter](https://github.com/prometheus-community/pgbouncer_exporter)), and the next ports for the additional `pgbouncer_processes` | `pgbouncer_exporter_install`, if `pgbouncer_install` |
-| pgBackRest | `http://NODE:9854/metrics` ([pgbackrest_exporter](https://github.com/woblerr/pgbackrest_exporter)) | `pgbackrest_exporter_install`, if `pgbackrest_install` |
+| pgBackRest | `http://NODE:9854/metrics` ([pgbackrest_exporter](https://github.com/woblerr/pgbackrest_exporter)) | Auto with pgBackRest and Prometheus or Netdata, or set `pgbackrest_exporter_install` explicitly |
 | Consul | `http://NODE:9107/metrics` ([consul_exporter](https://github.com/prometheus/consul_exporter)) | `consul_exporter_install`, if `dcs_type: consul` |
 | Patroni | `http(s)://NODE:8008/metrics` (REST API) | always available |
 | PgDog | `http://NODE:9090/metrics` (built-in, metrics prefixed with `pgdog_`) | `pgdog_openmetrics_port`, if `pgdog_install` |
@@ -38,7 +38,7 @@ postgres_exporter connects to the database `postgres_exporter_dbname` (`postgres
 
 The user is not created on a standby cluster (`patroni_standby_cluster`), which is read-only: create it on the source cluster, and set the same `prometheus_exporters_db_password`.
 
-pgbackrest_exporter runs as `postgres`, to read the pgBackRest configuration and use the same repository access as the backups. It runs on every node, and all nodes report the same backups: aggregate them in the alerts, for example with `max by (stanza)`.
+pgbackrest_exporter runs as `postgres`, to read the pgBackRest configuration and use the same repository access as the backups. Nodes sharing a repository report the same backups. Aggregate those duplicate metrics in the alerts, for example with `max by (stanza)`.
 
 ## Network access
 
@@ -299,7 +299,7 @@ The variables are defined in [`roles/common/defaults/main.yml`](../common/defaul
 | `pgbouncer_exporter_version` | see defaults | pgbouncer_exporter version |
 | `pgbouncer_exporter_port` | `9127` | Port of the first pgbouncer_exporter |
 | `pgbouncer_exporter_extra_args` | `[]` | Other command-line flags |
-| `pgbackrest_exporter_install` | `prometheus_exporters_install` and `pgbackrest_install` | Install pgbackrest_exporter |
+| `pgbackrest_exporter_install` | Automatic with pgBackRest and either Prometheus exporters or the Netdata pgBackRest collector | Install pgbackrest_exporter |
 | `pgbackrest_exporter_version` | see defaults | pgbackrest_exporter version |
 | `pgbackrest_exporter_port` | `9854` | Port of pgbackrest_exporter |
 | `pgbackrest_exporter_collect_interval` | `600` | Seconds between the `pgbackrest info` calls |

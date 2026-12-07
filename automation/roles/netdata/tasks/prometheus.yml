@@ -1,0 +1,64 @@
+---
+- name: Manage a Netdata Prometheus collector job
+  when: netdata_install | default(false) | bool
+  ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}"
+  vars:
+    netdata_prometheus_conf: /etc/netdata/go.d/prometheus.conf
+  block:
+    - name: Check for an existing Netdata Prometheus collector configuration
+      ansible.builtin.stat:
+        path: "{{ netdata_prometheus_conf }}"
+      register: netdata_prometheus_conf_stat
+
+    - name: Read the existing Netdata Prometheus collector configuration
+      ansible.builtin.slurp:
+        src: "{{ netdata_prometheus_conf }}"
+      register: netdata_prometheus_conf_file
+      no_log: true
+      when: netdata_prometheus_conf_stat.stat.exists | default(false)
+
+    - name: Ensure the Netdata collector configuration directory exists
+      ansible.builtin.file:
+        path: "{{ netdata_prometheus_conf | dirname }}"
+        state: directory
+        owner: root
+        group: netdata
+        mode: "0750"
+      when: netdata_prometheus_job_enabled | bool
+
+    - name: Update Netdata collector job {{ netdata_prometheus_job_name }}
+      ansible.builtin.copy:
+        content: "{{ netdata_prometheus_next_conf | to_nice_yaml(indent=2, sort_keys=false) }}"
+        dest: "{{ netdata_prometheus_conf }}"
+        follow: true
+        owner: root
+        group: netdata
+        mode: "0640"
+      vars:
+        netdata_prometheus_existing: "{{ netdata_prometheus_conf_file.content | default('') | b64decode | from_yaml | default({}, true) }}"
+        netdata_prometheus_existing_jobs: >-
+          {{ netdata_prometheus_existing.jobs | default([], true) if netdata_prometheus_existing is mapping else netdata_prometheus_existing }}
+        netdata_prometheus_job: >-
+          {{ (lookup('ansible.builtin.template', netdata_prometheus_job_template) | from_yaml)
+             | combine({'name': netdata_prometheus_job_name},
+                       {} if netdata_prometheus_existing is mapping else {'module': 'prometheus'}) }}
+        netdata_prometheus_next_jobs: >-
+          {%- set jobs = namespace(items=[], pending=[netdata_prometheus_job] if netdata_prometheus_job_enabled | bool else []) -%}
+          {%- for job in netdata_prometheus_existing_jobs -%}
+            {%- if job.module | default('prometheus') == 'prometheus' and job.name | default('') == netdata_prometheus_job_name -%}
+              {%- set _ = jobs.items.extend(jobs.pending) -%}
+              {%- set jobs.pending = [] -%}
+            {%- else -%}
+              {%- set _ = jobs.items.append(job) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ jobs.items + jobs.pending }}
+        netdata_prometheus_next_conf: >-
+          {{ netdata_prometheus_existing | combine({'jobs': netdata_prometheus_next_jobs})
+             if netdata_prometheus_existing is mapping else netdata_prometheus_next_jobs }}
+      no_log: true
+      notify: restart netdata
+      when:
+        - netdata_prometheus_conf_stat.stat.exists is defined
+        - not netdata_prometheus_conf_stat.stat.exists or netdata_prometheus_conf_file.content is defined
+        - netdata_prometheus_next_jobs != netdata_prometheus_existing_jobs

@@ -113,6 +113,8 @@
 - - pg_auto_reindexer_cron
 - cron
 - netdata
+- - netdata_patroni
+- - netdata_pgbackrest
 - - netdata_pgbouncer
 - prometheus_exporters
 - - prometheus_exporters_install
