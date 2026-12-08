@@ -34,6 +34,8 @@ patroni_bootstrap_host: "{{ autobase_shards.bootstrap[shard_id] if shard_id is d
 patroni_shard_primaries: "{{ groups.get('primary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('primary', []) }}"
 patroni_shard_replicas: "{{ groups.get('secondary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('secondary', []) }}"
 
+# Adopt an existing primary with the postgres OS user over the preserved local peer rule.
+patroni_existing_primary_peer_auth: false
 patroni_superuser_username: "postgres"
 patroni_superuser_password: "" # Please specify a password. If not defined, will be generated automatically during deployment.
 patroni_superuser_auth_options:
