@@ -9,6 +9,8 @@
     return_content: true
     status_code: [200, 503]
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_response
   failed_when: "'running' not in patroni_response.json.state"
 
@@ -21,6 +23,8 @@
     method: GET
     return_content: true
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_config_response
 
 - name: Verify the Patroni scope and dynamic configuration of each shard

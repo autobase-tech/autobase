@@ -27,6 +27,8 @@
       {{ patroni_restapi_port }}/{{ 'health' if pgdog_install | bool else 'replica' }}"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_replica_result
   until: patroni_replica_result.status == 200
   retries: 30
@@ -41,6 +43,8 @@
       {{ patroni_restapi_port }}/leader"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_leader_result
   until: patroni_leader_result.status == 200
   retries: 30

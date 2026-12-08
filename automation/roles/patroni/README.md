@@ -61,6 +61,14 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 | `patroni_restapi_keyfile`            | `"/etc/tls/server.key"` | REST API TLS key path (when HTTPS).         |
 | `patroni_restapi_cafile`             | `"/etc/tls/ca.crt"`     | REST API CA path (when HTTPS).              |
 
+Set `patroni_restapi_verify_client` (`none`, `optional`, or `required`) to enable
+native Patroni client certificate verification. With verification enabled,
+set `patroni_restapi_client_certfile` and `patroni_restapi_client_keyfile` to
+absolute paths available on the hosts that run Patroni and the management
+probes. The CA is supplied with `patroni_restapi_cafile`. Client TLS does not
+replace the existing REST API user and password. The built-in HAProxy
+health checks are not supported with `required` mode.
+
 ### Cluster Behavior Configuration
 
 | Variable                                              | Default   | Description                                                     |
