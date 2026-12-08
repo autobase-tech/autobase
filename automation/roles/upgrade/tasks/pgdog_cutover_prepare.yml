@@ -8,12 +8,11 @@
   delegate_to: "{{ item }}"
   delegate_facts: true
   loop: "{{ groups.get('source_cluster', []) | difference(ansible_play_hosts_all) }}"
-  when:
-    - hostvars[item].patroni_bind_address | default('', true) | length == 0
-    - hostvars[item].bind_address | default('', true) | length == 0
+  when: hostvars[item].bind_address | default('', true) | length == 0
   run_once: true # noqa run-once
   check_mode: false
 
+# Use bind_address, not patroni_bind_address: pgdog_listen_addr may be set to bind_address instead of all interfaces.
 - name: Resolve PgDog admin addresses
   ansible.builtin.set_fact:
     pgdog_cutover_servers: >-
@@ -24,8 +23,8 @@
            if host.ansible_docker0 is defined and host.ansible_docker0.ipv4 is defined else '' -%}
       {% set discovered = host.ansible_all_ipv4_addresses | default([]) | ansible.utils.ipaddr('private')
            | reject('equalto', docker0) | list | first | default('') -%}
-      {% set _ = servers.append(host.patroni_bind_address | default(host.bind_address, true)
-           | default(discovered, true) | default(host.ansible_host | default(router), true)) -%}
+      {% set _ = servers.append(host.bind_address | default(discovered, true)
+           | default(host.ansible_host | default(router), true)) -%}
       {% endfor -%}
       {{ servers }}
   run_once: true # noqa run-once
