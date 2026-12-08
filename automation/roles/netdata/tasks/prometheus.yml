@@ -4,6 +4,8 @@
   ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}"
   vars:
     netdata_prometheus_conf: /etc/netdata/go.d/prometheus.conf
+    netdata_prometheus_profiles_dir: "{{ netdata_prometheus_conf | dirname }}/prometheus.profiles"
+    netdata_prometheus_profile_filename: "{{ netdata_prometheus_job_name }}.yaml"
   block:
     - name: Check for an existing Netdata Prometheus collector configuration
       ansible.builtin.stat:
@@ -62,3 +64,29 @@
         - netdata_prometheus_conf_stat.stat.exists is defined
         - not netdata_prometheus_conf_stat.stat.exists or netdata_prometheus_conf_file.content is defined
         - netdata_prometheus_next_jobs != netdata_prometheus_existing_jobs
+
+    - name: Ensure the Netdata Prometheus profile directory exists
+      ansible.builtin.file:
+        path: "{{ netdata_prometheus_profiles_dir }}"
+        state: directory
+        owner: root
+        group: netdata
+        mode: "0750"
+      when: netdata_prometheus_job_enabled | bool
+
+    - name: Install Netdata chart profile {{ netdata_prometheus_profile_filename }}
+      ansible.builtin.copy:
+        src: "{{ netdata_prometheus_profile_filename }}"
+        dest: "{{ netdata_prometheus_profiles_dir }}/{{ netdata_prometheus_profile_filename }}"
+        owner: root
+        group: netdata
+        mode: "0640"
+      notify: restart netdata
+      when: netdata_prometheus_job_enabled | bool
+
+    - name: Remove disabled Netdata chart profile {{ netdata_prometheus_profile_filename }}
+      ansible.builtin.file:
+        path: "{{ netdata_prometheus_profiles_dir }}/{{ netdata_prometheus_profile_filename }}"
+        state: absent
+      notify: restart netdata
+      when: not netdata_prometheus_job_enabled | bool

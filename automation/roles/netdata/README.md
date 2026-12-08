@@ -41,6 +41,8 @@ Use `--tags pgbouncer,netdata_pgbouncer` with `deploy_pgcluster.yml` or `config_
 
 Netdata's [Prometheus collector](https://learn.netdata.cloud/docs/collecting-metrics/collectors/applications/prometheus-endpoint) reads Patroni's built-in [`/metrics`](https://patroni.readthedocs.io/en/latest/rest_api.html#monitoring-endpoint) on each database node. The job uses the configured REST API address, port and protocol, and verifies HTTPS with the Patroni CA when configured.
 
+The chart profile groups metrics into six charts per Patroni member covering role, PostgreSQL availability, DCS status, maintenance, replication and WAL positions.
+
 ## pgBackRest monitoring
 
 With Netdata and pgBackRest enabled, Autobase installs `pgbackrest_exporter` on each database node. The exporter uses `prometheus_exporters_listen_addr`. Netdata connects using that address and uses loopback for a wildcard bind. The job samples exporter, stanza and repository status, plus the age, duration, size and checksum error status of the latest backups. Nodes report the backups visible in their configured repositories. With per-node repositories, replicas may have no recent local backups. These jobs provide charts. Backup alert thresholds depend on your backup schedule.
@@ -48,6 +50,10 @@ With Netdata and pgBackRest enabled, Autobase installs `pgbackrest_exporter` on 
 For an exporter protected with `prometheus_exporters_web_config`, pass the scraper credentials and any custom CA through `netdata_pgbackrest_collector_options`. The job uses HTTPS when the exporter specifies a TLS certificate and trusts the Autobase CA when the exporter uses the Autobase certificate.
 
 `enable_backups.yml` configures the pgBackRest job when enabling backups. Use `config_pgcluster.yml --tags netdata_pgbackrest` to update the job on an existing cluster. Include the `prometheus_exporters` tag to apply changes to the exporter service as well.
+
+The profile groups backup types into dimensions. A stanza with one repository and a completed full backup has seven charts. Each additional repository gets its own status, backup age and backup duration charts.
+
+Netdata loads the profiles from `/etc/netdata/go.d/prometheus.profiles/` when the corresponding collectors are enabled. The profiles suppress automatic charts for their metric prefixes. Netdata continues collecting the metrics selected by the jobs.
 
 ## Dependencies
 
