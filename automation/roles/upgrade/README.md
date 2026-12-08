@@ -72,7 +72,8 @@ ansible-playbook -i inventory.yml vitabaks.autobase.pg_upgrade -e "pg_old_versio
 
 With PgDog, use the complete inventory and `target_shard=all` for automatic maintenance. The drain timers
 `pg_pool_pause_terminate_after` and `pg_pool_pause_stop_after` start after all routers enter maintenance.
-They govern draining active transactions. The routers stay paused until the upgraded cluster is ready.
+They govern draining active transactions. The routers stay paused until the leader of every shard is running
+the upgraded version; they resume before the replicas start.
 On a failed drain, the maintenance module attempts to resume traffic and reports errors by router.
 
 For an in-place upgrade or rollback of a selected shard, drain traffic to that shard separately and pass
@@ -324,6 +325,10 @@ See the [in-place playbook](../../playbooks/pg_upgrade.yml) and the [blue-green 
    active. Then remove the forward subscriptions, set up reverse replication if enabled, and resume traffic.
    PgBouncer removes the forward subscriptions before restarting its services on blue.
 5. **Client connections.** If using direct connections, restart the application against green.
+
+If a PgDog switchover or rollback fails while traffic is held but before route publication starts, the playbook
+makes the blue primaries writable again, resumes traffic on the unchanged routes, and stops. Fix the cause and
+run it again.
 
 If a PgDog switchover or rollback is interrupted during route publication or traffic resumption, rerun the
 same playbook with the same inventory, shard selection, and replication settings. The playbook resumes
