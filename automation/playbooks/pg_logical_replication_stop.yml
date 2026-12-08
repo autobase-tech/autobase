@@ -1,6 +1,8 @@
 ---
 - name: Resolve logical shard pairs
   ansible.builtin.import_playbook: pg_logical_topology.yml
+  vars:
+    logical_skip_database_check: true
 
 - name: "vitabaks.autobase.pg_logical_replication_stop | Stop logical replication (clean up publications, subscriptions, and replication slots)"
   hosts: "source_cluster:target_cluster:&logical_selected"
