@@ -15,13 +15,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # default: two PgDog shards. unsharded: the single-cluster topology (PgBouncer, HAProxy, vip-manager).
         config:
           - distro: ubuntu2604
             tag: latest
             namespace: geerlingguy
+            scenario: default
           - distro: rockylinux10
             tag: latest
             namespace: geerlingguy
+            scenario: default
+          - distro: ubuntu2604
+            tag: latest
+            namespace: geerlingguy
+            scenario: unsharded
 
     steps:
       - name: Set TERM environment variable
@@ -39,8 +46,9 @@ jobs:
         run: make bootstrap-dev
 
       - name: Run Molecule tests
-        run: make molecule-test
+        run: make molecule-test-scenario
         env:
+          MOLECULE_SCENARIO: ${{ matrix.config.scenario }}
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
           IMAGE_DISTRO: ${{ matrix.config.distro }}
