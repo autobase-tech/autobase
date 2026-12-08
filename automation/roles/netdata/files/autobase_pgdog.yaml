@@ -7,15 +7,16 @@ autogen:
 template:
   family: PgDog
   context_namespace: pgdog
-  metrics: [pgdog_clients]
-  charts:
-    - title: PgDog Connected Clients
-      context: connected_clients
-      units: clients
-      dimensions:
-        - selector: pgdog_clients
-          name: connected
   groups:
+    - family: Clients
+      metrics: [pgdog_clients]
+      charts:
+        - title: PgDog Connected Clients
+          context: connected_clients
+          units: clients
+          dimensions:
+            - selector: pgdog_clients
+              name: connected
     - family: Connection Pools
       chart_defaults:
         instances:
