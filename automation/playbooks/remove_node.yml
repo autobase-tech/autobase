@@ -328,6 +328,23 @@
             state: absent
           when: remove_postgres_data | default(true) | bool
 
+        # node_id.yml frees the NODE_ID of a router that left the inventory and hands it to the next new router.
+        # Remove the stored ID too, so that a router added back on this host gets a fresh, unique one.
+        - name: Remove the stored PgDog NODE_ID
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "{{ pgdog_conf_dir | default('/etc/pgdog') }}/node-id.env"
+            - /etc/systemd/system/pgdog.service.d/10-autobase-node-id.conf
+          register: pgdog_node_id_removal
+          when: remove_postgres_data | default(true) | bool
+
+        - name: Reload systemd after removing the PgDog NODE_ID drop-in
+          ansible.builtin.systemd:
+            daemon_reload: true
+          when: pgdog_node_id_removal is changed
+
         - name: Remove the shard identity after deleting PostgreSQL data
           ansible.builtin.file:
             path: /etc/autobase-shard.json
