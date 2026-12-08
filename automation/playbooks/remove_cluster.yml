@@ -60,11 +60,22 @@
               {{ default_postgresql_data_dir }}\
               {% endif %}"
 
+        # The shard identity guard treats a Patroni configuration without /etc/autobase-shard.json
+        # as an unmanaged cluster, so remove the configuration first to let the host be redeployed.
+        - name: Remove the Patroni configuration after deleting PostgreSQL data
+          ansible.builtin.file:
+            path: "{{ patroni_config_file | default('/etc/patroni/patroni.yml') }}"
+            state: absent
+          register: patroni_config_removal
+          when: postgres_removal is succeeded
+
         - name: Remove the shard identity after deleting PostgreSQL data
           ansible.builtin.file:
             path: /etc/autobase-shard.json
             state: absent
-          when: postgres_removal is succeeded
+          when:
+            - postgres_removal is succeeded
+            - patroni_config_removal is succeeded
       ignore_errors: true
       when: remove_postgres | default(false) | bool and inventory_hostname in groups['postgres_cluster']
 
