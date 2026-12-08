@@ -501,7 +501,7 @@ pgdog_tls_key_file: "{{ tls_privatekey }}"
 pgdog_tls_ca_file: "{{ tls_ca_cert }}"
 pgdog_tls_verify: "{{ 'verify_ca' if tls_cert_generate | bool else 'prefer' }}" # none (disable TLS), prefer, verify_ca, verify_full
 pgdog_healthcheck_port: "" # enable the HTTP health check for external load balancers on this port
-pgdog_openmetrics_port: "{{ '9090' if prometheus_exporters_install | bool else '' }}" # enable the OpenMetrics (Prometheus) endpoint on this port
+pgdog_openmetrics_port: "{{ pgdog_general_parameters.openmetrics_port | default('9090') }}" # enable the OpenMetrics (Prometheus) endpoint on this port
 pgdog_openmetrics_namespace: "pgdog_" # prefix of the metric names (PgDog has none by default), or "" for none
 # Additional [general] options.
 pgdog_general_parameters: {}
@@ -1156,6 +1156,7 @@ keep_patroni_dynamic_json: true # or 'false' to remove patroni.dynamic.json afte
 netdata_install: true # Install Netdata on Postgres cluster nodes (with kickstart.sh)
 netdata_install_options: "--stable-channel --disable-telemetry --dont-wait"
 netdata_patroni_collector: true # Scrape the built-in Patroni REST API metrics.
+netdata_pgdog_collector: true # Scrape the built-in OpenMetrics endpoint when PgDog is installed.
 netdata_pgbackrest_collector: "{{ pgbackrest_install }}"
 netdata_pgbackrest_collector_options: {} # Netdata Prometheus job options, e.g. tls_ca, username and password.
 netdata_conf:
@@ -1281,7 +1282,7 @@ prometheus_exporters_ports: >-
        if pgbouncer_exporter_install | bool else [])
     + ([pgbackrest_exporter_port] if pgbackrest_exporter_install | bool else [])
     + ([consul_exporter_port] if consul_exporter_install | bool else [])
-    + ([pgdog_openmetrics_port] if pgdog_install | bool and pgdog_openmetrics_port | string | length > 0 else [])
+    + ([pgdog_openmetrics_port] if pgdog_install | bool and pgdog_openmetrics_port | int > 0 else [])
   }}
 
 ############################################################

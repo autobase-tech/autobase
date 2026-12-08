@@ -33,6 +33,9 @@
     - name: Configure Patroni monitoring
       ansible.builtin.import_tasks: patroni.yml
 
+    - name: Configure PgDog monitoring
+      ansible.builtin.import_tasks: pgdog.yml
+
     - name: Configure pgBackRest monitoring
       ansible.builtin.import_tasks: pgbackrest.yml
   environment: "{{ proxy_env | default({}) }}"

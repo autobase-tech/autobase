@@ -318,6 +318,11 @@
         name: vitabaks.autobase.netdata
         tasks_from: patroni
 
+    - name: Configure PgDog monitoring in Netdata
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.netdata
+        tasks_from: pgdog
+
     - name: Configure pgBackRest monitoring in Netdata
       ansible.builtin.import_role:
         name: vitabaks.autobase.netdata

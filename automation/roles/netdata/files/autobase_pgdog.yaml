@@ -1,0 +1,83 @@
+---
+match: pgdog_*
+app: pgdog
+autogen:
+  selector:
+    deny: [pgdog_*]
+template:
+  family: PgDog
+  context_namespace: pgdog
+  metrics: [pgdog_clients]
+  charts:
+    - title: PgDog Connected Clients
+      context: connected_clients
+      units: clients
+      dimensions:
+        - selector: pgdog_clients
+          name: connected
+  groups:
+    - family: Connection Pools
+      chart_defaults:
+        instances:
+          by_labels: [database, user, shard, role, host, port]
+      metrics:
+        - pgdog_cl_waiting
+        - pgdog_maxwait
+        - pgdog_sv_active
+        - pgdog_sv_idle
+        - pgdog_sv_locked
+        - pgdog_total_query_count
+        - pgdog_total_xact_count
+        - pgdog_avg_query_time
+        - pgdog_errors
+      charts:
+        - title: PgDog Clients Waiting for a Connection
+          context: waiting_clients
+          units: clients
+          dimensions:
+            - selector: pgdog_cl_waiting
+              name: waiting
+        - title: PgDog Oldest Queued Client Wait
+          context: connection_wait
+          units: seconds
+          dimensions:
+            - selector: pgdog_maxwait
+              name: oldest
+              options:
+                float: true
+        - title: PgDog Backend Connections
+          context: backend_connections
+          units: connections
+          dimensions:
+            - selector: pgdog_sv_active
+              name: active
+            - selector: pgdog_sv_idle
+              name: idle
+            - selector: pgdog_sv_locked
+              name: locked
+        - title: PgDog Query Rate
+          context: query_rate
+          units: queries/s
+          dimensions:
+            - selector: pgdog_total_query_count
+              name: queries
+        - title: PgDog Transaction Rate
+          context: transaction_rate
+          units: transactions/s
+          dimensions:
+            - selector: pgdog_total_xact_count
+              name: transactions
+        - title: PgDog Average Query Duration
+          context: query_duration
+          units: milliseconds
+          dimensions:
+            - selector: pgdog_avg_query_time
+              name: average
+              options:
+                float: true
+        - title: PgDog Pool Error Rate
+          context: pool_errors
+          units: errors/s
+          dimensions:
+            - selector: pgdog_errors
+              name: errors

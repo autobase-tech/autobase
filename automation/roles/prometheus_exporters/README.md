@@ -313,7 +313,7 @@ The variables are defined in [`roles/common/defaults/main.yml`](../common/defaul
 | `consul_exporter_extra_args` | `[]` | Other command-line flags |
 | `*_package_repo` | GitHub release | URL of the release archive |
 | `*_package_checksum` | `sha256:<checksum file URL>` | Checksum of the archive, or `""` to skip the verification |
-| `pgdog_openmetrics_port` | `9090` with `prometheus_exporters_install` | Port of the PgDog OpenMetrics endpoint, or `""` |
+| `pgdog_openmetrics_port` | `"9090"` | Port of the PgDog OpenMetrics endpoint, or `""` to disable it |
 | `pgdog_openmetrics_namespace` | `"pgdog_"` | Prefix of the PgDog metric names, or `""` |
 | `etcd_metrics_port` | `2381` with `prometheus_exporters_install`, `dcs_type: etcd` and `dcs_exists: false` | Port of the etcd metrics endpoint, or `""` |
 | `haproxy_prometheus_port` | `""` | Port of the HAProxy Prometheus endpoint, or `""` |
@@ -325,7 +325,7 @@ New versions are installed by changing `*_version` and running `config_pgcluster
 
 The etcd metrics endpoint is configured when etcd is deployed (`ETCD_LISTEN_METRICS_URLS` in `/etc/etcd/etcd.conf`). On an existing cluster, add this setting and restart etcd one member at a time.
 
-PgDog reads `pgdog_openmetrics_port` only at startup: on an existing cluster, enabling the exporters updates `pgdog.toml` with a reload, and the endpoint is available after the next restart of PgDog (one node at a time).
+PgDog reads `pgdog_openmetrics_port` at startup. After applying a change to the port on an existing cluster, restart PgDog one node at a time.
 
 With `confd_install`, the HAProxy endpoint (`haproxy_prometheus_port`) is part of the confd template, like the rest of the HAProxy configuration.
 

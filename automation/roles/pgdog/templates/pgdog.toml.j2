@@ -40,13 +40,13 @@ tls_verify = {{ pgdog_tls_verify | to_json }}
 {% if pgdog_healthcheck_port | string | length > 0 %}
 healthcheck_port = {{ pgdog_healthcheck_port | int }}
 {% endif %}
-{% if pgdog_openmetrics_port | string | length > 0 %}
+{% if pgdog_openmetrics_port | int > 0 %}
 openmetrics_port = {{ pgdog_openmetrics_port | int }}
 {%   if 'openmetrics_namespace' not in pgdog_general_parameters | default({}) and pgdog_openmetrics_namespace | default('') | length > 0 %}
 openmetrics_namespace = {{ pgdog_openmetrics_namespace | to_json }}
 {%   endif %}
 {% endif %}
-{% for key, value in pgdog_general_parameters | default({}) | dictsort %}
+{% for key, value in pgdog_general_parameters | default({}) | dictsort if key != 'openmetrics_port' %}
 {{ key }} = {{ value | to_json }}
 {% endfor %}
 {% if pgdog_rewrite_parameters | default({}) %}
