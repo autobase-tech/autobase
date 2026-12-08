@@ -1,10 +1,31 @@
 ---
+# Every router routes to all shards, so a per-shard cutover pauses routers outside the play as well.
+# Those hosts did not run the bind_address role: discover their private address the same way.
+- name: Gather network facts of PgDog routers outside the selected shards
+  ansible.builtin.setup:
+    gather_subset:
+      - network
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  loop: "{{ groups.get('source_cluster', []) | difference(ansible_play_hosts_all) }}"
+  when:
+    - hostvars[item].patroni_bind_address | default('', true) | length == 0
+    - hostvars[item].bind_address | default('', true) | length == 0
+  run_once: true # noqa run-once
+  check_mode: false
+
 - name: Resolve PgDog admin addresses
   ansible.builtin.set_fact:
     pgdog_cutover_servers: >-
       {% set servers = [] -%}
       {% for router in groups.get('source_cluster', []) -%}
-      {% set _ = servers.append(hostvars[router].bind_address | default(hostvars[router].ansible_host | default(router))) -%}
+      {% set host = hostvars[router] -%}
+      {% set docker0 = host.ansible_docker0.ipv4.address
+           if host.ansible_docker0 is defined and host.ansible_docker0.ipv4 is defined else '' -%}
+      {% set discovered = host.ansible_all_ipv4_addresses | default([]) | ansible.utils.ipaddr('private')
+           | reject('equalto', docker0) | list | first | default('') -%}
+      {% set _ = servers.append(host.patroni_bind_address | default(host.bind_address, true)
+           | default(discovered, true) | default(host.ansible_host | default(router), true)) -%}
       {% endfor -%}
       {{ servers }}
   run_once: true # noqa run-once
