@@ -596,14 +596,20 @@
           ansible.builtin.pause:
             seconds: 20
 
+        # Query a survivor of the removed node's shard: the first survivor may belong to another shard.
         - name: Fetch Patroni cluster members
           run_once: true # noqa run-once
           ansible.builtin.command: >-
-            patronictl -c {{ patroni_config_file | default('/etc/patroni/patroni.yml') }} list
+            patronictl -c {{ hostvars[query_host].patroni_config_file | default('/etc/patroni/patroni.yml') }} list
           register: patronictl_list_after
           changed_when: false
           environment:
-            PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
+            PATH: "{{ hostvars[query_host].ansible_env.PATH | default('/usr/bin:/bin') }}:/usr/bin:/usr/local/bin"
+          delegate_to: "{{ query_host }}"
+          vars:
+            query_host: >-
+              {{ groups['removal_postgres_survivors'] | select('in', autobase_shards.members[autobase_shards.by_host[target_node]])
+                 | first if autobase_shards.explicit else groups['removal_postgres_survivors'] | first }}
 
         - name: Show Patroni cluster members
           run_once: true # noqa run-once
