@@ -180,7 +180,7 @@ Writes to tables replicated to every shard also count as cross-shard writes. Ena
 | Pool size | Local to each node | Each instance connects to the primary, so count `pool_size * <number of nodes>`, per database and per user. The pre-checks compare the lowest possible total with `max_connections` |
 | In-place major upgrade | `PAUSE` | `MAINTENANCE ON` holds the client queries and lets the running transactions finish |
 | Blue-green upgrade | Autobase can redirect traffic through PgBouncer | Autobase pauses all routers and switches the source cluster or the selected shards. See [blue-green upgrades](../upgrade/README.md#blue-green-upgrade-method) |
-| Monitoring | Netdata collector, `pgbouncer_exporter` | Built-in OpenMetrics endpoint on `pgdog_openmetrics_port`, enabled by `prometheus_exporters_install` |
+| Monitoring | Netdata collector, `pgbouncer_exporter` | Built-in OpenMetrics endpoint on `pgdog_openmetrics_port` for Netdata and Prometheus |
 
 ## Role Variables
 
@@ -218,7 +218,7 @@ The variables are defined in [`roles/common/defaults/main.yml`](../common/defaul
 | `pgdog_shutdown_timeout` | `60000` | How long to wait for active transactions on shutdown, in milliseconds |
 | `pgdog_prepared_statements_limit` | `5000` | Maximum prepared statements per server connection |
 | `pgdog_healthcheck_port` | `""` | Port for the HTTP health check, for external load balancers |
-| `pgdog_openmetrics_port` | `9090` with `prometheus_exporters_install`, otherwise `""` | Port for the OpenMetrics (Prometheus) endpoint, or `""` to disable it |
+| `pgdog_openmetrics_port` | `pgdog_general_parameters.openmetrics_port` if set, otherwise `"9090"` | Port for the OpenMetrics (Prometheus) endpoint, or `""` to disable it |
 | `pgdog_openmetrics_namespace` | `"pgdog_"` | Prefix of the metric names of the OpenMetrics endpoint (PgDog has none by default), or `""`. Ignored if `openmetrics_namespace` is set in `pgdog_general_parameters` |
 
 ### Databases and users

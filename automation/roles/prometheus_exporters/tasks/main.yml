@@ -2,7 +2,7 @@
 # One systemd service per exporter, and one pgbouncer_exporter per PgBouncer process.
 - name: Define the Prometheus exporters of this node
   ansible.builtin.set_fact:
-    prometheus_exporters_services: "{{ _services }}"
+    prometheus_exporters_services: "{{ _selected_services }}"
     prometheus_exporters_packages: "{{ _packages }}"
     prometheus_exporters_updated_binaries: [] # filled by install.yml, for the restart of the updated exporters
   vars:
@@ -90,17 +90,19 @@
         }) -%}
       {%- endif -%}
       {{ services }}
+    # enable_backups.yml reconciles only the pgBackRest exporter.
+    _selected_services: >-
+      {{ _services | selectattr('binary', 'in', prometheus_exporters_only) | list
+         if prometheus_exporters_only is defined else _services }}
     _packages: >-
       {%- set packages = [] -%}
-      {%- for name in ['node_exporter', 'postgres_exporter', 'pgbouncer_exporter', 'pgbackrest_exporter', 'consul_exporter'] -%}
-        {%- if lookup('vars', name ~ '_install') | bool -%}
-          {%- set _ = packages.append({
-            'binary': name,
-            'version': lookup('vars', name ~ '_version'),
-            'url': lookup('vars', name ~ '_package_repo'),
-            'checksum': lookup('vars', name ~ '_package_checksum', default='')
-          }) -%}
-        {%- endif -%}
+      {%- for name in _selected_services | map(attribute='binary') | unique -%}
+        {%- set _ = packages.append({
+          'binary': name,
+          'version': lookup('vars', name ~ '_version'),
+          'url': lookup('vars', name ~ '_package_repo'),
+          'checksum': lookup('vars', name ~ '_package_checksum', default='')
+        }) -%}
       {%- endfor -%}
       {{ packages }}
   tags: prometheus_exporters, prometheus_exporters_install, prometheus_exporters_conf, prometheus_exporters_db_user
@@ -152,8 +154,13 @@
     - name: Configure the Prometheus exporters
       ansible.builtin.import_tasks: config.yml
       tags: prometheus_exporters, prometheus_exporters_conf
+  vars:
+    prometheus_exporters_manage_db_user: >-
+      {{ prometheus_exporters_db_user != patroni_superuser_username
+         and prometheus_exporters_services | map(attribute='binary') | intersect(['postgres_exporter', 'pgbouncer_exporter']) | length > 0 }}
   when: prometheus_exporters_services | default([]) | length > 0
 
 - name: Remove the disabled Prometheus exporters
   ansible.builtin.import_tasks: remove.yml
+  when: prometheus_exporters_only is undefined
   tags: prometheus_exporters, prometheus_exporters_conf

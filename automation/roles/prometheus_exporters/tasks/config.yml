@@ -8,9 +8,7 @@
     group: root
     mode: "0600"
   no_log: true
-  when:
-    - postgres_exporter_install | bool or pgbouncer_exporter_install | bool
-    - prometheus_exporters_db_user != patroni_superuser_username
+  when: prometheus_exporters_manage_db_user | bool
 
 - name: Configure TLS and basic authentication of the exporters
   ansible.builtin.copy:
@@ -27,7 +25,9 @@
     path: "{{ prometheus_exporters_conf_dir }}/web.yml"
     state: absent
   register: prometheus_exporters_web_config_removed_result
-  when: prometheus_exporters_web_config | default({}, true) | length == 0
+  when:
+    - prometheus_exporters_only is undefined
+    - prometheus_exporters_web_config | default({}, true) | length == 0
 
 # The Consul configuration directory is only readable by the consul user. The CA certificate is public.
 - name: Copy the CA certificate of Consul for consul_exporter
@@ -40,7 +40,7 @@
     mode: "0644"
   register: prometheus_exporters_consul_ca_result
   when:
-    - consul_exporter_install | bool
+    - "'consul_exporter' in prometheus_exporters_services | map(attribute='binary')"
     - consul_tls_enable | bool
 
 # The connection strings contain the password, so they are not passed on the command line.
