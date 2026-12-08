@@ -144,6 +144,10 @@ pg_reverse_subscription_slot_name: "reverse_{{ pg_subscription_slot_name }}"
 pg_sequences_increase_value: 1000000 # add +N to the current value of the sequences (received from the old cluster) in the new cluster.
 
 # Select the publisher and subscriber leaders from this shard's pair.
-logical_pair_hosts: "{{ logical_shards.members[shard_id] if logical_shards.explicit else logical_shards.selected }}"
-logical_source_primary: "{{ groups.get('source_primary', []) | select('in', logical_pair_hosts) | first }}"
-logical_target_primary: "{{ groups.get('primary', []) | select('in', logical_pair_hosts) | first }}"
+# pg_logical_topology.yml defines logical_shards. pg_upgrade.yml does not, and its tasks still template these values
+# (delegate_to is templated before 'when'), so fall back to all hosts and to '' when a group is empty.
+logical_pair_hosts: >-
+  {{ (logical_shards.members[shard_id] if logical_shards.explicit else logical_shards.selected)
+     if logical_shards is defined else groups['all'] }}
+logical_source_primary: "{{ groups.get('source_primary', []) | select('in', logical_pair_hosts) | first | default('', true) }}"
+logical_target_primary: "{{ groups.get('primary', []) | select('in', logical_pair_hosts) | first | default('', true) }}"
