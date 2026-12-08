@@ -47,7 +47,9 @@
   become: true
   become_user: postgres
   ansible.builtin.command: >
-    {{ postgresql_bin_dir }}/psql -h {{ (postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else '127.0.0.1') | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
+    {{ postgresql_bin_dir }}/psql -h
+    {{ (postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else '127.0.0.1') | quote }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
   environment:
     PGPASSFILE: "{{ '/dev/null' if patroni_existing_primary_peer_auth | bool else _postgresql_cli_passfile_path }}"
   when: patroni_leader_result.status | default(0) == 200
