@@ -4,7 +4,8 @@
 
 - name: vitabaks.autobase.remove_cluster | Remove PostgreSQL Cluster
   hosts: postgres_cluster:pgbackrest
-  any_errors_fatal: true
+  # No any_errors_fatal: as before sharding, an unreachable or failing node must not stop the cleanup of the others.
+  # The target_shard check below fails on every host because target_shard is a global extra variable.
   become: true
   gather_facts: true
   pre_tasks:
