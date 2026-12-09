@@ -145,14 +145,20 @@
         fail_msg: The PgDog routers must agree on the active routes and share admin credentials and port.
       run_once: true # noqa run-once
 
+    # The switchover plays run as postgres. As an unprivileged become user, copy cannot move the uploaded file
+    # after 'validate' (EPERM on the temporary source), so write it as root and hand it to postgres.
     - name: Validate the new PgDog configurations before holding traffic
       ansible.builtin.copy:
         content: "{{ pgdog_cutover_configs[item].config }}"
         dest: "{{ router_config_dir }}/pgdog.toml.pending"
+        owner: postgres
+        group: postgres
         mode: "0640"
         validate: "/usr/local/bin/pgdog --config %s --users {{ router_config_dir }}/users.toml configcheck"
       vars:
         router_config_dir: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}"
+      become: true
+      become_user: root
       delegate_to: "{{ item }}"
       loop: "{{ groups['source_cluster'] }}"
       run_once: true # noqa run-once
