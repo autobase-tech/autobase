@@ -1,21 +1,38 @@
 ---
+- name: Validate the cluster removal scope
+  hosts: postgres_cluster:pgbackrest:consul_instances:etcd_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Require the whole logical cluster for removal
+      ansible.builtin.assert:
+        that: shard_scoped_hosts | length == 0
+        fail_msg: >-
+          remove_cluster requires target_shard=all. A shard was selected for {{ shard_scoped_hosts | join(', ') }}.
+          Use remove_node to remove a replica.
+        quiet: true
+      vars:
+        cluster_hosts: >-
+          {{ (groups.get('postgres_cluster', []) + groups.get('pgbackrest', [])
+             + groups.get('consul_instances', []) + groups.get('etcd_cluster', [])) | unique }}
+        shard_scoped_hosts: >-
+          {{ cluster_hosts | map('extract', hostvars) | selectattr('target_shard', 'defined')
+             | rejectattr('target_shard', 'equalto', 'all') | map(attribute='inventory_hostname') | list }}
+      run_once: true # noqa run-once
+
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
 
 - name: vitabaks.autobase.remove_cluster | Remove PostgreSQL Cluster
   hosts: postgres_cluster:pgbackrest
   # No any_errors_fatal: as before sharding, an unreachable or failing node must not stop the cleanup of the others.
-  # The target_shard check below fails on every host because target_shard is a global extra variable.
   become: true
   gather_facts: true
   pre_tasks:
     - name: Load cluster defaults
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
-    - name: Require the whole logical cluster for removal
-      ansible.builtin.fail:
-        msg: Removing a shard changes the fixed topology. Use remove_node to remove a replica.
-      when: target_shard | default('all') != 'all'
   tasks:
     - block:
         - name: Stop and disable PgDog service
