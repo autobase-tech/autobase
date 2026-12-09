@@ -13,7 +13,7 @@
     # Multiple publications (if pg_publication_count > 1)
     - name: '[Clean up logical replication] Drop publications'
       ansible.builtin.command: >-
-        {{ psql_command }} -tAXc "
+        {{ psql_command }} -d {{ dbname }} -tAXc "
         drop publication if exists {{ publication_name }}_{{ '%02d' % (idx + 1) }}"
       loop: "{{ range(0, pg_publication_count | int) | list }}"
       loop_control:
