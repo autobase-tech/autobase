@@ -8,6 +8,17 @@
       - "Set 'pgbouncer_install: false' and 'with_haproxy_load_balancing: false' to use it."
   when: pgbouncer_install | bool or with_haproxy_load_balancing | bool
 
+# vip-manager is not configured with PgDog. A cluster deployed with both would keep a stale vip-manager on its
+# old nodes, and nodes added later would never get the VIP, so stop instead of silently ignoring cluster_vip.
+- name: PgDog | Check that it is not combined with cluster_vip
+  ansible.builtin.fail:
+    msg:
+      - "cluster_vip is not supported with PgDog: vip-manager is not configured."
+      - "Clear 'cluster_vip' and use a TCP load balancer, Consul or a list of PgDog hosts for client access."
+      - "If vip-manager already runs on the nodes, move the clients first, then stop it, for example:"
+      - "ansible postgres_cluster -b -m ansible.builtin.systemd -a 'name=vip-manager state=stopped enabled=false'"
+  when: cluster_vip | default('', true) | length > 0
+
 - name: PgDog | Check the architecture
   ansible.builtin.fail:
     msg: "PgDog provides no binaries for {{ ansible_architecture }}. Supported: x86_64, aarch64."

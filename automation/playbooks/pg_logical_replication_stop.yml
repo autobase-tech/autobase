@@ -1,6 +1,8 @@
 ---
 - name: Resolve logical shard pairs
   ansible.builtin.import_playbook: pg_logical_topology.yml
+  vars:
+    logical_skip_database_check: true
 
 - name: "vitabaks.autobase.pg_logical_replication_stop | Stop logical replication (clean up publications, subscriptions, and replication slots)"
   hosts: "source_cluster:target_cluster:&logical_selected"
@@ -92,13 +94,19 @@
         subscription_state: absent
         reverse_replication: "{{ true if inventory_hostname in (groups['source_cluster']) else false }}"
 
-    - name: Delete the publication
+    # The target is built from a physical copy of the source, so it also holds the forward publication,
+    # and it publishes the reverse replication itself. Drop both publications on both sides.
+    - name: Delete the publications
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: publication
       vars:
         publication_state: absent
-        reverse_replication: "{{ true if inventory_hostname in (groups['source_cluster']) else false }}"
+        reverse_replication: "{{ publication_reverse }}"
+      loop: [false, true]
+      loop_control:
+        loop_var: publication_reverse
+        label: "{{ 'reverse' if publication_reverse else 'forward' }}"
 
     - name: Delete the replication slot
       ansible.builtin.include_role:

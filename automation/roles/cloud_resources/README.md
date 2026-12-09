@@ -403,6 +403,25 @@ Replace replicas one at a time:
 2. Add it again using `add_node.yml` with the same VM layout. The role applies the new placement and updates the load balancers.
 3. Repeat for the remaining replicas. Switch over to a replica before replacing the primary.
 
+For a sharded cluster, run steps 1 and 2 with `target_shard` set to the VM's shard. With automatic placement
+(`shards_count` and `server_count`), the first VM of each shard (`pg01`) is always that shard's bootstrap VM, and
+`add_node.yml` does not re-create bootstrap VMs, even after a switchover. To replace one, first switch over in
+that shard. Then switch to an explicit `server_shards` map that lists every existing VM with its current name,
+shard and order, and give `role: master` to a remaining member of that shard and `role: replica` to the VM being
+replaced, for example:
+
+```yaml
+server_shards:
+  orders-db-shard0-pg01: {shard_id: 0, role: master}
+  orders-db-shard1-pg01: {shard_id: 1, role: replica} # being replaced
+  orders-db-shard0-pg02: {shard_id: 0, role: replica}
+  orders-db-shard1-pg02: {shard_id: 1, role: master}
+  orders-db-shard0-pg03: {shard_id: 0, role: replica}
+  orders-db-shard1-pg03: {shard_id: 1, role: replica}
+```
+
+Keep using this map for later cloud operations on the cluster.
+
 ### Hetzner placement groups
 
 In new deployments, each shard gets a `spread` placement group named `<cluster_name>-<server_location>-shard<shard_id>` by default.

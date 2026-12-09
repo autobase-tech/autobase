@@ -1,10 +1,30 @@
 ---
+# Every router routes to all shards, so a per-shard cutover pauses routers outside the play as well.
+# Those hosts did not run the bind_address role: discover their private address the same way.
+- name: Gather network facts of PgDog routers outside the selected shards
+  ansible.builtin.setup:
+    gather_subset:
+      - network
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  loop: "{{ groups.get('source_cluster', []) | difference(ansible_play_hosts_all) }}"
+  when: hostvars[item].bind_address | default('', true) | length == 0
+  run_once: true # noqa run-once
+  check_mode: false
+
+# Use bind_address, not patroni_bind_address: pgdog_listen_addr may be set to bind_address instead of all interfaces.
 - name: Resolve PgDog admin addresses
   ansible.builtin.set_fact:
     pgdog_cutover_servers: >-
       {% set servers = [] -%}
       {% for router in groups.get('source_cluster', []) -%}
-      {% set _ = servers.append(hostvars[router].bind_address | default(hostvars[router].ansible_host | default(router))) -%}
+      {% set host = hostvars[router] -%}
+      {% set docker0 = host.ansible_docker0.ipv4.address
+           if host.ansible_docker0 is defined and host.ansible_docker0.ipv4 is defined else '' -%}
+      {% set discovered = host.ansible_all_ipv4_addresses | default([]) | ansible.utils.ipaddr('private')
+           | reject('equalto', docker0) | list | first | default('') -%}
+      {% set _ = servers.append(host.bind_address | default(discovered, true)
+           | default(host.ansible_host | default(router), true)) -%}
       {% endfor -%}
       {{ servers }}
   run_once: true # noqa run-once
@@ -125,14 +145,20 @@
         fail_msg: The PgDog routers must agree on the active routes and share admin credentials and port.
       run_once: true # noqa run-once
 
+    # The switchover plays run as postgres. As an unprivileged become user, copy cannot move the uploaded file
+    # after 'validate' (EPERM on the temporary source), so write it as root and hand it to postgres.
     - name: Validate the new PgDog configurations before holding traffic
       ansible.builtin.copy:
         content: "{{ pgdog_cutover_configs[item].config }}"
         dest: "{{ router_config_dir }}/pgdog.toml.pending"
+        owner: postgres
+        group: postgres
         mode: "0640"
         validate: "/usr/local/bin/pgdog --config %s --users {{ router_config_dir }}/users.toml configcheck"
       vars:
         router_config_dir: "{{ hostvars[item].pgdog_conf_dir | default(pgdog_conf_dir) }}"
+      become: true
+      become_user: root
       delegate_to: "{{ item }}"
       loop: "{{ groups['source_cluster'] }}"
       run_once: true # noqa run-once

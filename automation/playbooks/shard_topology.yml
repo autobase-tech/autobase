@@ -73,8 +73,9 @@
     - name: Report that cluster_vip is not used with PgDog
       ansible.builtin.debug:
         msg: >-
-          cluster_vip is ignored when PgDog is installed: vip-manager is not configured.
-          Use a TCP load balancer or a list of PgDog hosts for client access.
+          cluster_vip is not supported with PgDog: vip-manager is not configured, and deploy_pgcluster,
+          config_pgcluster and add_node stop until it is cleared.
+          Use a TCP load balancer, Consul or a list of PgDog hosts for client access.
       when:
         - pgdog_install | bool
         - cluster_vip | default('', true) | length > 0

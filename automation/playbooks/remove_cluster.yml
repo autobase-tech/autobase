@@ -1,20 +1,38 @@
 ---
+- name: Validate the cluster removal scope
+  hosts: postgres_cluster:pgbackrest:consul_instances:etcd_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Require the whole logical cluster for removal
+      ansible.builtin.assert:
+        that: shard_scoped_hosts | length == 0
+        fail_msg: >-
+          remove_cluster requires target_shard=all. A shard was selected for {{ shard_scoped_hosts | join(', ') }}.
+          Use remove_node to remove a replica.
+        quiet: true
+      vars:
+        cluster_hosts: >-
+          {{ (groups.get('postgres_cluster', []) + groups.get('pgbackrest', [])
+             + groups.get('consul_instances', []) + groups.get('etcd_cluster', [])) | unique }}
+        shard_scoped_hosts: >-
+          {{ cluster_hosts | map('extract', hostvars) | selectattr('target_shard', 'defined')
+             | rejectattr('target_shard', 'equalto', 'all') | map(attribute='inventory_hostname') | list }}
+      run_once: true # noqa run-once
+
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
 
 - name: vitabaks.autobase.remove_cluster | Remove PostgreSQL Cluster
   hosts: postgres_cluster:pgbackrest
-  any_errors_fatal: true
+  # No any_errors_fatal: as before sharding, an unreachable or failing node must not stop the cleanup of the others.
   become: true
   gather_facts: true
   pre_tasks:
     - name: Load cluster defaults
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
-    - name: Require the whole logical cluster for removal
-      ansible.builtin.fail:
-        msg: Removing a shard changes the fixed topology. Use remove_node to remove a replica.
-      when: target_shard | default('all') != 'all'
   tasks:
     - block:
         - name: Stop and disable PgDog service
@@ -68,6 +86,23 @@
             state: absent
           register: patroni_config_removal
           when: postgres_removal is succeeded
+
+        # node_id.yml frees the NODE_ID of a router that left the inventory and hands it to the next new router.
+        # Remove the stored ID too, so that a router added back on this host gets a fresh, unique one.
+        - name: Remove the stored PgDog NODE_ID
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - "{{ pgdog_conf_dir | default('/etc/pgdog') }}/node-id.env"
+            - /etc/systemd/system/pgdog.service.d/10-autobase-node-id.conf
+          register: pgdog_node_id_removal
+          when: postgres_removal is succeeded
+
+        - name: Reload systemd after removing the PgDog NODE_ID drop-in
+          ansible.builtin.systemd:
+            daemon_reload: true
+          when: pgdog_node_id_removal is changed
 
         - name: Remove the shard identity after deleting PostgreSQL data
           ansible.builtin.file:
