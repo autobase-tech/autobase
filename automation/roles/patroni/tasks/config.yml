@@ -42,6 +42,8 @@
         user: "{{ patroni_restapi_username | default(omit) }}"
         password: "{{ patroni_restapi_password | default(omit) }}"
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_dcs_config
       changed_when: false
 
@@ -55,6 +57,8 @@
         body: '{"{{ item.option }}":{{ item.value | trim }}}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       loop:
         - option: ttl
           value: "{{ (patroni_ttl | d(30, true) | int) | to_json }}"
@@ -89,6 +93,8 @@
         body: '{"postgresql":{"{{ item.option }}":{{ item.value }}}}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       loop:
         - option: use_pg_rewind
           value: "{{ (patroni_postgresql_use_pg_rewind | d(false, true) | bool) | to_json }}"
@@ -109,6 +115,8 @@
         body: '{"postgresql":{"parameters":{"{{ item.option }}":"{{ item.value }}"}}}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       loop: "{{ postgresql_parameters_dcs }}"
       changed_when: true
       when:
@@ -126,6 +134,8 @@
         body: '{"postgresql":{"parameters":{"{{ item.option }}":null}}}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       loop: "{{ postgresql_parameters_dcs }}"
       changed_when: true
       when:
@@ -144,6 +154,8 @@
               (patroni_standby_cluster_desired | dict2items | rejectattr('value', 'none') | list | items2dict)} }}
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       changed_when: true
       vars:
         standby_dcs: "{{ (patroni_dcs_config.json | default({})).get('standby_cluster') | default({}, true) }}"
@@ -174,6 +186,8 @@
         body: '{"standby_cluster":null}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       changed_when: true
       when:
         - not patroni_standby_cluster_enabled
@@ -200,6 +214,8 @@
           }
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       vars:
         patroni_desired_slots: >-
           {% set desired_slots = {} %}
@@ -226,6 +242,8 @@
         body: '{"slots":null}'
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       when:
         - patroni_slots is not defined or patroni_slots | length < 1
         - "'slots' in (patroni_dcs_config.json | default({}))"

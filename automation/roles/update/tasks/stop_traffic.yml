@@ -25,6 +25,8 @@
       {{ patroni_restapi_port }}/replica"
     status_code: 503
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_replica_result
   until: patroni_replica_result.status == 503
   retries: 30

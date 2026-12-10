@@ -1,4 +1,23 @@
 ---
+- name: Patroni | validate REST API client certificate settings
+  ansible.builtin.assert:
+    that:
+      - patroni_restapi_verify_client in ["none", "optional", "required"]
+      - patroni_restapi_protocol == "https"
+      - patroni_restapi_certfile | default('') | length > 0
+      - patroni_restapi_keyfile | default('') | length > 0
+      - patroni_restapi_cafile | default('') | length > 0
+      - patroni_restapi_client_certfile | default('') | length > 0
+      - patroni_restapi_client_keyfile | default('') | length > 0
+    fail_msg: "Patroni REST client verification requires HTTPS, a CA, and server and client certificate/key paths."
+  when: patroni_restapi_verify_client != "none"
+
+- name: Patroni | reject HAProxy when REST client certificates are mandatory
+  ansible.builtin.assert:
+    that: not with_haproxy_load_balancing | bool
+    fail_msg: "The built-in HAProxy health checks do not support required Patroni REST client certificates."
+  when: patroni_restapi_verify_client == "required"
+
 # when postgresql NOT exists
 - block:
     - name: PostgreSQL | check that data directory "{{ postgresql_data_dir | default('') }}" is not initialized

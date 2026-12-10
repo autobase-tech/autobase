@@ -30,6 +30,9 @@ restapi:
   {% if patroni_restapi_protocol | default('http') == 'https' and patroni_restapi_cafile | default('') | length > 0 %}
   cafile: {{ patroni_restapi_cafile }}
   {% endif %}
+{% if patroni_restapi_verify_client | default('none') != 'none' %}
+  verify_client: {{ patroni_restapi_verify_client }}
+{% endif %}
 {% if patroni_restapi_password | default('') | length > 0 %}
   authentication:
     username: {{ patroni_restapi_username | default('patroni') }}
@@ -43,6 +46,13 @@ restapi:
   request_queue_size: {{ patroni_restapi_request_queue_size |int }}
 {% endif %}
 
+{% if patroni_restapi_verify_client | default('none') != 'none' %}
+ctl:
+  cacert: {{ patroni_restapi_cafile | to_json }}
+  certfile: {{ patroni_restapi_client_certfile | to_json }}
+  keyfile: {{ patroni_restapi_client_keyfile | to_json }}
+
+{% endif %}
 {% if dcs_type == 'etcd' %}
 etcd3:
   {% if not dcs_exists|bool %}
