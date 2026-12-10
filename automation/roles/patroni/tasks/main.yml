@@ -1,4 +1,16 @@
 ---
+- name: Require the pre-existing peer-authenticated bootstrap primary
+  ansible.builtin.assert:
+    that:
+      - patroni_superuser_username == 'postgres'
+      - patroni_superuser_password | length == 0
+      - patroni_use_unix_socket | bool
+      - patroni_cluster_bootstrap_method == 'initdb'
+      - hostvars[patroni_bootstrap_host].postgresql_exists | default(false) | bool
+      - not patroni_standby_cluster_enabled
+      - not patroni_postgresql_use_pg_rewind | default(false) | bool
+  when: patroni_existing_primary_peer_auth | bool
+
 - name: Prepare PostgreSQL CLI password file
   ansible.builtin.import_tasks: "{{ role_path }}/../pgpass/tasks/automation.yml"
   tags: always
@@ -549,10 +561,11 @@
           become: true
           become_user: postgres
           community.postgresql.postgresql_query:
-            login_host: "127.0.0.1"
+            login_host: "{{ omit if patroni_existing_primary_peer_auth | bool else '127.0.0.1' }}"
+            login_unix_socket: "{{ postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else omit }}"
             login_port: "{{ postgresql_port }}"
             login_user: "{{ patroni_superuser_username }}"
-            login_password: "{{ patroni_superuser_password }}"
+            login_password: "{{ omit if patroni_existing_primary_peer_auth | bool else patroni_superuser_password }}"
             login_db: "postgres"
             query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
           register: pg_hba_validate_result
@@ -575,6 +588,7 @@
             state: present
           become: true
           become_user: postgres
+          when: not (patroni_existing_primary_peer_auth | bool)
 
         - name: Prepare PostgreSQL | ensure user "{{ patroni_replication_username | default('') }}" exists and password matches the specified
           community.postgresql.postgresql_user:
@@ -606,9 +620,11 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
+        {{ postgresql_bin_dir }}/psql -h
+        {{ (postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else '127.0.0.1') | quote }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
-        PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+        PGPASSFILE: "{{ '/dev/null' if patroni_existing_primary_peer_auth | bool else _postgresql_cli_passfile_path }}"
       register: checkpoint_result
       until: checkpoint_result.rc == 0
       retries: 300
@@ -945,10 +961,11 @@
       become: true
       become_user: postgres
       community.postgresql.postgresql_query:
-        login_host: "127.0.0.1"
+        login_host: "{{ omit if patroni_existing_primary_peer_auth | bool else '127.0.0.1' }}"
+        login_unix_socket: "{{ postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else omit }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ omit if patroni_existing_primary_peer_auth | bool else patroni_superuser_password }}"
         login_db: "postgres"
         query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
       register: pg_hba_validate_result
