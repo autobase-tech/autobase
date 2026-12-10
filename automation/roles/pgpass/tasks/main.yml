@@ -9,7 +9,6 @@
     group: postgres
     mode: "0755"
   when:
-    - not (patroni_existing_primary_peer_auth | bool)
     - postgresql_pgpass is defined
     - postgresql_pgpass | length > 0
   tags: pgpass
@@ -28,7 +27,6 @@
     mode: "0600"
   no_log: true
   when:
-    - not (patroni_existing_primary_peer_auth | bool)
     - postgresql_pgpass is defined
     - postgresql_pgpass | length > 0
   tags: pgpass
