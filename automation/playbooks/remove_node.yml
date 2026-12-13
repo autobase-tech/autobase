@@ -3,6 +3,7 @@
 # When facts for an unavailable node are missing, its name is resolved through DCS or Patroni membership addresses.
 # Use its inventory_hostname if its name is no longer present in cluster membership.
 # Local service and data cleanup is skipped on unavailable nodes.
+# If other nodes are permanently lost too, list their inventory_hostname in lost_nodes and remove them one at a time.
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
 
@@ -165,6 +166,24 @@
         target_node_name: "{{ removal_candidates[0].name }}"
       tags: always
 
+    # A listed node that is still reachable is treated like any other remaining node.
+    - name: Determine which other nodes are lost
+      ansible.builtin.set_fact:
+        removal_lost_nodes: "{{ lost_node_names | difference(groups.get('removal_available_nodes', []) + [target_node]) }}"
+      vars:
+        lost_node_names: >-
+          {{ (lost_nodes.split(',') | map('trim') | select | list) if lost_nodes | default([], true) is string
+             else lost_nodes | default([], true) }}
+      tags: always
+
+    - name: Validate that lost_nodes contains inventory hosts
+      run_once: true # noqa run-once
+      ansible.builtin.assert:
+        that: removal_lost_nodes | difference(groups['all']) | length == 0
+        fail_msg: "Unknown hosts in lost_nodes: {{ removal_lost_nodes | difference(groups['all']) | join(', ') }}. Specify inventory_hostname."
+        quiet: true
+      tags: always
+
     - name: Validate shard membership of the node to remove
       ansible.builtin.assert:
         that:
@@ -173,6 +192,18 @@
             | intersect(groups.get('removal_available_nodes', [])) | difference([target_node]) | length > 0
         fail_msg: Removing this node would remove the last reachable member of a shard or affect a different shard.
       when: autobase_shards.explicit and target_node in autobase_shards.by_host
+      tags: always
+
+    - name: Require an available member in the shards of the lost nodes
+      run_once: true # noqa run-once
+      ansible.builtin.assert:
+        that: >-
+          autobase_shards.members[autobase_shards.by_host[item]]
+          | intersect(groups.get('removal_available_nodes', [])) | difference([target_node]) | length > 0
+        fail_msg: "Shard {{ autobase_shards.by_host[item] }} has no available member besides the lost nodes. Restore the shard first."
+        quiet: true
+      loop: "{{ removal_lost_nodes | select('in', autobase_shards.by_host) | list }}"
+      when: autobase_shards.explicit
       tags: always
 
     - name: Group remaining PostgreSQL nodes
@@ -195,8 +226,12 @@
 
     - name: Require all surviving PgDog routers before removing a PostgreSQL node
       ansible.builtin.assert:
-        that: groups['postgres_cluster'] | difference([target_node] + groups.get('removal_postgres_survivors', [])) | length == 0
-        fail_msg: All surviving PgDog hosts must be reachable to remove a PostgreSQL backend from shared routing.
+        that: unreachable_routers | length == 0
+        fail_msg: >-
+          All surviving PgDog hosts must be reachable to remove a PostgreSQL backend from shared routing.
+          Unreachable: {{ unreachable_routers | join(', ') }}. If they are permanently lost, list them in lost_nodes.
+      vars:
+        unreachable_routers: "{{ groups['postgres_cluster'] | difference([target_node] + removal_lost_nodes + groups.get('removal_postgres_survivors', [])) }}"
       when:
         - pgdog_install | bool
         - target_node in groups.get('postgres_cluster', [])
@@ -565,7 +600,7 @@
         name: vitabaks.autobase.patroni
         tasks_from: patroni # update etcd hosts
       vars:
-        etcd_hosts: "{{ groups['etcd_cluster'] | default([]) | difference([target_node]) }}"
+        etcd_hosts: "{{ groups['etcd_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when:
         - dcs_type | default('etcd') == 'etcd'
         - inventory_hostname != target_node
@@ -576,7 +611,7 @@
         name: vitabaks.autobase.patroni
         tasks_from: pg_hba
       vars:
-        pg_hba_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node]) }}"
+        pg_hba_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when: inventory_hostname != target_node
       tags: postgres, postgresql, pg_hba, pg_hba_generate
 
@@ -585,7 +620,7 @@
         name: vitabaks.autobase.pgdog
         tasks_from: config
       vars:
-        pgdog_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node]) }}"
+        pgdog_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when:
         - pgdog_install | default(false) | bool
         - inventory_hostname != target_node

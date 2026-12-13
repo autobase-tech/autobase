@@ -295,6 +295,34 @@
              else ['PostgreSQL recovery details were not found in the current log file.'] }}
       when: inventory_hostname == patroni_bootstrap_host
 
+    - name: Verify recovered shard accepts writes
+      ansible.builtin.command: >-
+        {{ psql_command }} -w -tAXc "select not pg_is_in_recovery()"
+      become: true
+      become_user: postgres
+      vars:
+        psql_command: "{{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+      environment:
+        PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+      register: console_restore_verification
+      changed_when: false
+      until: console_restore_verification.rc == 0 and console_restore_verification.stdout | trim == 't'
+      retries: 12
+      delay: 5
+      when:
+        - shard_id is defined
+        - not patroni_standby_cluster_enabled # a standby leader stays in recovery
+        - inventory_hostname == patroni_bootstrap_host
+
+    - name: Report recovered PostgreSQL shard
+      ansible.builtin.debug:
+        msg:
+          shard_id: "{{ shard_id }}"
+          patroni_scope: "{{ patroni_scope }}"
+      when:
+        - shard_id is defined
+        - inventory_hostname == patroni_bootstrap_host
+
     - name: PostgreSQL cluster restore completed
       ansible.builtin.include_role:
         name: vitabaks.autobase.deploy_finish

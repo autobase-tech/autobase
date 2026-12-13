@@ -338,7 +338,8 @@ For example, 4 DCS members distributed 2/1/1 lose quorum if the zone with 2 memb
 The role rejects an unsafe placement for a new multi-zone cluster and warns when scaling or changing an existing cluster.
 This validation is skipped for single-zone placement and a dedicated DCS (`dcs_exists: true`).
 If a DCS member is an Azure regional VM without a known zone, the role warns that zone-failure tolerance cannot be verified.
-In a cluster with more than 7 database servers, a replacement is ordered after the existing servers and does not become a DCS member.
+When scaling a cluster with more than 7 database servers, new servers join etcd only if it has fewer than 7 members, for example after a member was removed.
+With Consul, the server role is still assigned to the first 7 servers.
 
 For production, a dedicated etcd cluster with one member in each of 3 zones (`dcs_exists: true` and `patroni_etcd_hosts`)
 keeps DCS quorum independent of database server count and placement.
