@@ -109,7 +109,7 @@
   ansible.builtin.stat:
     path: "{{ etcd_conf_dir | default('/etc/etcd') }}/etcd.conf"
     get_checksum: false
-  delegate_to: "{{ item.private_ip }}"
+  delegate_to: "{{ item.private_ip | default(inventory_hostname) }}"
   loop: "{{ ip_addresses | rejectattr('new_node') | list }}"
   loop_control:
     label: "{{ item.name }}"
