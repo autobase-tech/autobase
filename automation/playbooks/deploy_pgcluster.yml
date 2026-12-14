@@ -106,7 +106,7 @@
         - patroni_shard_primaries | length != 1
       tags: always
 
-    # Print system information
+    # Console uses this output to register servers and save DCS membership for cloud shards.
     - name: System info
       ansible.builtin.debug:
         msg:
@@ -114,6 +114,10 @@
           server_location: "{{ server_location | default(omit) }}"
           server_zone: "{{ server_zone | default(omit) }}"
           ip_address: "{{ bind_address | default('N/A') }}"
+          shard_id: "{{ shard_id | default(omit) }}"
+          patroni_scope: "{{ patroni_scope if shard_id is defined else omit }}"
+          etcd_member: "{{ ('etcd_cluster' in group_names) if shard_id is defined and 'postgres_cluster' in group_names else omit }}"
+          consul_role: "{{ consul_node_role | default('') if shard_id is defined and 'consul_instances' in group_names else omit }}"
           os: "{{ ansible_distribution | default('N/A') }} {{ ansible_distribution_version | default('N/A') }}"
           kernel: "{{ ansible_kernel | default('N/A') }}"
           cpu:
