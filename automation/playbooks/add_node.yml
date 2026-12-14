@@ -333,6 +333,12 @@
         tasks_from: copy
       when: tls_cert_generate | default(true) | bool
 
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      tags: always
+
 - name: vitabaks.autobase.add_node | Add new PostgreSQL replica to the cluster
   hosts: new_replica
   become: true

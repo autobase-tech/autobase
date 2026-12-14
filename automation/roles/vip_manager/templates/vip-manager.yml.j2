@@ -43,8 +43,8 @@ dcs-endpoints:
 {% if patroni_restapi_protocol | default('http') == 'https' %}
 # vip-manager uses the etcd TLS settings for the Patroni REST API too. It requires a client certificate when a CA file is set.
 etcd-ca-file: {{ patroni_restapi_cafile }}
-etcd-cert-file: {{ patroni_restapi_certfile }}
-etcd-key-file: {{ patroni_restapi_keyfile }}
+etcd-cert-file: {{ patroni_restapi_client_certfile | default(patroni_restapi_certfile, true) }}
+etcd-key-file: {{ patroni_restapi_client_keyfile | default(patroni_restapi_keyfile, true) }}
 {% endif %}
 {% endif %}
 {% if vip_manager_dcs_type | default(dcs_type) == 'consul' %}

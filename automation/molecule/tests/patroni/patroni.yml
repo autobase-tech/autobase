@@ -32,3 +32,11 @@
     that:
       - patroni_response.json.patroni.scope == (cluster_name ~ '-shard' ~ shard_id if shard_id is defined else cluster_name)
       - patroni_config_response.json.failsafe_mode | default(false) | bool
+
+- name: Verify that the healthy Patroni endpoint rejects requests without a client certificate
+  ansible.builtin.uri:
+    url: "{{ patroni_response.url }}"
+    ca_path: "{{ patroni_restapi_cafile }}"
+  register: patroni_without_certificate
+  failed_when: patroni_without_certificate.status != -1 or 'certificate' not in (patroni_without_certificate.msg | lower)
+  when: patroni_restapi_verify_client | default('none') == 'required'

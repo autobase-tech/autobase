@@ -764,8 +764,8 @@ patroni_restapi_certfile: "{{ tls_dir ~ '/' ~ tls_cert if patroni_restapi_protoc
 patroni_restapi_keyfile: "{{ tls_dir ~ '/' ~ tls_privatekey if patroni_restapi_protocol == 'https' else omit }}"
 patroni_restapi_cafile: "{{ tls_dir ~ '/' ~ tls_ca_cert if patroni_restapi_protocol == 'https' else omit }}"
 patroni_restapi_verify_client: "none" # Patroni REST TLS policy: none, optional, required.
-patroni_restapi_client_certfile: ""
-patroni_restapi_client_keyfile: ""
+patroni_restapi_client_certfile: "{{ patroni_restapi_certfile if patroni_restapi_verify_client != 'none' and tls_cert_generate | bool else '' }}"
+patroni_restapi_client_keyfile: "{{ patroni_restapi_keyfile if patroni_restapi_verify_client != 'none' and tls_cert_generate | bool else '' }}"
 # patroni_restapi_connect_addr: "{{ ansible_hostname }}" # or 'ansible_fqdn'. Set if you need connection to be established by domain name, not IP.
 patroni_restapi_listen_addr: "0.0.0.0" # Listen on all interfaces. Or use "{{ bind_address }}" to listen on a specific IP address.
 patroni_restapi_port: 8008
@@ -954,12 +954,16 @@ wal_g_prefetch_dir_path: "{{ postgresql_home_dir }}/wal-g-prefetch"
 # Ensure there is a space at the beginning of each part to prevent commands from concatenating.
 wal_g_backup_command:
   - "curl -I -s --cacert '{{ patroni_restapi_cafile }}'"
+  - "{{ ' --cert ' ~ (patroni_restapi_client_certfile | quote) ~ ' --key ' ~ (patroni_restapi_client_keyfile | quote)
+        if patroni_restapi_verify_client != 'none' else '' }}"
   - " {{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}"
   - ":{{ patroni_restapi_port }}"
   - " | grep 200"
   - " && {{ wal_g_path }} backup-push {{ postgresql_data_dir }} > {{ postgresql_log_dir }}/walg_backup.log 2>&1"
 wal_g_delete_command:
   - "curl -I -s --cacert '{{ patroni_restapi_cafile }}'"
+  - "{{ ' --cert ' ~ (patroni_restapi_client_certfile | quote) ~ ' --key ' ~ (patroni_restapi_client_keyfile | quote)
+        if patroni_restapi_verify_client != 'none' else '' }}"
   - " {{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}"
   - ":{{ patroni_restapi_port }}"
   - " | grep 200"

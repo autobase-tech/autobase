@@ -30,9 +30,9 @@ restapi:
   {% if patroni_restapi_protocol | default('http') == 'https' and patroni_restapi_cafile | default('') | length > 0 %}
   cafile: {{ patroni_restapi_cafile }}
   {% endif %}
-{% if patroni_restapi_verify_client | default('none') != 'none' %}
+  {% if patroni_restapi_verify_client | default('none') != 'none' %}
   verify_client: {{ patroni_restapi_verify_client }}
-{% endif %}
+  {% endif %}
 {% if patroni_restapi_password | default('') | length > 0 %}
   authentication:
     username: {{ patroni_restapi_username | default('patroni') }}

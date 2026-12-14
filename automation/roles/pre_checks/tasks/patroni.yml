@@ -7,8 +7,9 @@
       - patroni_restapi_certfile | default('') | length > 0
       - patroni_restapi_keyfile | default('') | length > 0
       - patroni_restapi_cafile | default('') | length > 0
-      - patroni_restapi_client_certfile | default('') | length > 0
-      - patroni_restapi_client_keyfile | default('') | length > 0
+      - patroni_restapi_client_certfile | default('') is abs
+      - patroni_restapi_client_keyfile | default('') is abs
+      - (patroni_restapi_client_certfile == patroni_restapi_certfile) == (patroni_restapi_client_keyfile == patroni_restapi_keyfile)
     fail_msg: "Patroni REST client verification requires HTTPS, a CA, and server and client certificate/key paths."
   when: patroni_restapi_verify_client != "none"
 
@@ -17,6 +18,16 @@
     that: not with_haproxy_load_balancing | bool
     fail_msg: "The built-in HAProxy health checks do not support required Patroni REST client certificates."
   when: patroni_restapi_verify_client == "required"
+
+- name: Patroni | explain the Netdata client certificate requirement
+  ansible.builtin.debug:
+    msg: >-
+      The built-in Netdata Patroni collector cannot scrape /metrics with required client certificates.
+      Set netdata_patroni_collector=false and configure an authenticated scraper.
+  when:
+    - patroni_restapi_verify_client == "required"
+    - netdata_install | bool
+    - netdata_patroni_collector | bool
 
 # when postgresql NOT exists
 - block:

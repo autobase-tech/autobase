@@ -60,6 +60,16 @@
       when: bind_address is not defined
       tags: always
 
+    - name: Check Patroni client files before probing initialized shard members
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - shard_id is defined
+        - shard_identity_file.stat.exists | default(false)
+      tags: always
+
     - name: Discover Patroni roles on initialized shard members
       ansible.builtin.uri:
         url: >-
@@ -371,6 +381,12 @@
         name: vitabaks.autobase.tls_certificate
         tasks_from: copy
       when: tls_cert_generate | default(true) | bool
+
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      tags: always
 
   roles:
     - role: vitabaks.autobase.wal_g

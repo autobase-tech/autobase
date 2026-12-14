@@ -19,6 +19,10 @@ jobs:
           - distro: ubuntu2604
             tag: latest
             namespace: geerlingguy
+          - distro: ubuntu2604
+            tag: latest
+            namespace: geerlingguy
+            verify_client: required
           - distro: rockylinux10
             tag: latest
             namespace: geerlingguy
@@ -43,6 +47,7 @@ jobs:
         env:
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
+          PATRONI_RESTAPI_VERIFY_CLIENT: ${{ matrix.config.verify_client || 'none' }}
           IMAGE_DISTRO: ${{ matrix.config.distro }}
           IMAGE_TAG: ${{ matrix.config.tag }}
           IMAGE_NAMESPACE: ${{ matrix.config.namespace }}

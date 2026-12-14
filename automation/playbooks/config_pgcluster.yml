@@ -60,6 +60,16 @@
         postgresql_cluster_maintenance: true
       tags: always
 
+    - name: Check externally provisioned Patroni client files before discovery
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - patroni_restapi_verify_client != 'none'
+        - not (tls_cert_generate | bool) or patroni_restapi_client_certfile != patroni_restapi_certfile
+      tags: always
+
     # When enabling TLS on an existing non-TLS cluster, the desired protocol is HTTPS,
     # while the running Patroni API still uses HTTP until its configuration is reloaded.
     # Probe the desired protocol first; the leader check falls back to the current one.
@@ -216,6 +226,12 @@
       when:
         - tls_cert_generate | default(true) | bool
         - not autobase_shards.explicit or target_shard | default('all') == 'all'
+
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      tags: always
 
     - name: Build a firewall_ports_dynamic_var
       ansible.builtin.set_fact:
