@@ -35,6 +35,34 @@
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
   when: patroni_shard_hosts | length > 1
 
+# patronictl switchover reads the tags from the DCS, which Patroni updates on its next HA loop after the reload.
+# Without PgDog, the /replica check above also waits for that, since noloadbalance blocks it. PgDog does not
+# use noloadbalance, so wait explicitly. Otherwise a switchover right after this finds no candidates.
+- name: Wait until the cluster sees the restored nosync and nofailover tags
+  ansible.builtin.uri:
+    url: "{{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}:\
+      {{ patroni_restapi_port }}/cluster"
+    status_code: 200
+    return_content: true
+    ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+  register: patroni_cluster_tags_result
+  until: >-
+    patroni_cluster_tags_result.status == 200 and
+    (patroni_cluster_tags_result.json.members | default([]) | selectattr('name', 'equalto', ansible_hostname) | list | length > 0) and
+    (patroni_cluster_tags_result.json.members | selectattr('name', 'equalto', ansible_hostname) | first).tags | default({})
+    | dict2items | selectattr('key', 'in', restored_tags) | selectattr('value') | list | length == 0
+  retries: 30
+  delay: 2
+  vars:
+    # Tags set to true in patroni_tags stay, so do not wait for them.
+    restored_tags: >-
+      {{ ['nosync', 'nofailover'] | reject('in', patroni_tags | default('') | replace(' ', '') | regex_findall('([a-z]+)=true')) | list }}
+  environment:
+    no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
+  when:
+    - pgdog_install | bool
+    - patroni_shard_hosts | length > 1
+
 - name: Make sure leader endpoint is available on a single-node cluster
   ansible.builtin.uri:
     url: "{{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}:\

@@ -98,3 +98,7 @@ class ShardTopologyTests(unittest.TestCase):
         for roles in [{"master": ["a"]}, {"replica": ["a", "c", "d"]}, {"master": ["a", "b", "d"]}]:
             with self.subTest(roles=roles), self.assertRaises(AnsibleFilterError):
                 shards.shard_topology({**self.groups, **roles}, self.members)
+
+
+if __name__ == "__main__":
+    unittest.main()

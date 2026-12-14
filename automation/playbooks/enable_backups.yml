@@ -186,3 +186,26 @@
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
       environment:
         no_proxy: "{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}"
+
+- name: vitabaks.autobase.enable_backups | Configure pgBackRest monitoring
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
+  become: true
+  become_method: sudo
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Configure pgBackRest monitoring on the database nodes
+      when:
+        - pgbackrest_install | bool
+        - pgbackrest_exporter_install | bool
+      block:
+        - name: Configure the pgBackRest exporter
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.prometheus_exporters
+          vars:
+            prometheus_exporters_only: [pgbackrest_exporter]
+
+        - name: Configure the Netdata collector for pgBackRest
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.netdata
+            tasks_from: pgbackrest

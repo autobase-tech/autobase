@@ -30,11 +30,27 @@
         loop_var: router
       register: pgdog_node_id_locks
       ignore_unreachable: true
+      failed_when: false # reported below, after the reachability check
 
     - name: Require all routers for node ID allocation
       ansible.builtin.fail:
         msg: Could not reserve PgDog node IDs. Ensure all PgDog routers in the inventory are reachable.
       when: pgdog_node_id_locks.results | rejectattr('rc', 'defined') | list | length > 0
+
+    # The lock lives on tmpfs and is released in 'always'. An interrupted run (Ctrl-C, lost controller) leaves it behind.
+    - name: Stop if another run holds the node ID allocation lock
+      ansible.builtin.fail:
+        msg:
+          - "PgDog node ID allocation is locked at {{ pgdog_node_id_lock }} on: {{ locked_routers | join(', ') }}."
+          - "Another Autobase run may be configuring PgDog. If none is running, the lock is left from an interrupted run:"
+          - "remove it with 'rmdir {{ pgdog_node_id_lock }}' on those routers, then run the playbook again."
+          - "{{ pgdog_node_id_locks.results | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0)
+               | map(attribute='stderr') | first }}"
+      vars:
+        locked_routers: >-
+          {{ pgdog_node_id_locks.results | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0)
+             | map(attribute='router') | list }}
+      when: locked_routers | length > 0
 
     # Exit 3 identifies an unconfigured router. A configured router with a missing ID must not be renumbered.
     - name: Read existing PgDog node IDs

@@ -152,63 +152,78 @@
         reverse_replication: true
       when: logical_pgdog_cutover and pgdog_cutover_phase == 'new' and inventory_hostname in groups['source_primary']
 
-    - name: Pause and drain all PgDog routers
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: pgdog_cutover_maintenance
-      vars:
-        pgdog_cutover_state: enabled
-      when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
+    - name: Hold traffic and switch the routes back to the source cluster
+      block:
+        - name: Pause and drain all PgDog routers
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: pgdog_cutover_maintenance
+          vars:
+            pgdog_cutover_state: enabled
+          when: logical_pgdog_cutover and pgdog_cutover_phase != 'ready'
 
-    - name: Disable read-only mode on the old cluster (if enabled)
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: read_only_mode_disable
-      when: inventory_hostname in groups['primary']
-        and pgdog_cutover_phase | default('new') == 'new'
+        - name: Disable read-only mode on the old cluster (if enabled)
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: read_only_mode_disable
+          when: inventory_hostname in groups['primary']
+            and pgdog_cutover_phase | default('new') == 'new'
 
-    - name: Enable read-only mode on the new cluster
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: read_only_mode_enable
-      when: inventory_hostname in groups['source_primary']
-        and pgdog_cutover_phase | default('new') == 'new'
+        - name: Enable read-only mode on the new cluster
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: read_only_mode_enable
+          when: inventory_hostname in groups['source_primary']
+            and pgdog_cutover_phase | default('new') == 'new'
 
-    # Wait until the lag is 0 bytes,
-    # or no more than 'pg_switchover_force_mode_lag_bytes' if force mode is enabled.
-    - name: Wait until there is no replication lag
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: replication_slot_lag
-      vars:
-        max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool and not logical_pgdog_cutover else 0 }}"
-        read_only_mode_enabled: "{{ not logical_pgdog_cutover }}"
-        logical_capture_cutover_lsn: "{{ logical_pgdog_cutover }}"
-        reverse_replication: true
-      when: inventory_hostname in groups['source_primary']
-        and pgdog_cutover_phase | default('new') == 'new'
+        # Wait until the lag is 0 bytes,
+        # or no more than 'pg_switchover_force_mode_lag_bytes' if force mode is enabled.
+        - name: Wait until there is no replication lag
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: replication_slot_lag
+          vars:
+            max_replication_lag_bytes: "{{ pg_switchover_force_mode_lag_bytes if pg_switchover_force_mode | bool and not logical_pgdog_cutover else 0 }}"
+            read_only_mode_enabled: "{{ not logical_pgdog_cutover }}"
+            logical_capture_cutover_lsn: "{{ logical_pgdog_cutover }}"
+            reverse_replication: true
+          when: inventory_hostname in groups['source_primary']
+            and pgdog_cutover_phase | default('new') == 'new'
 
-    - name: Increase all sequence values on the old cluster
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: sequences
-      when: pgdog_cutover_phase | default('new') == 'new'
+        - name: Increase all sequence values on the old cluster
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: sequences
+          when: pgdog_cutover_phase | default('new') == 'new'
 
-    - name: Restore pgbouncer configuration on the old cluster
-      ansible.builtin.include_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: pgbouncer_restore
-      when:
-        - not logical_pgdog_cutover
-        - pgbouncer_install | default(false) | bool
-        - inventory_hostname in groups['primary'] or
-          inventory_hostname in groups['secondary']
+        - name: Restore pgbouncer configuration on the old cluster
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: pgbouncer_restore
+          when:
+            - not logical_pgdog_cutover
+            - pgbouncer_install | default(false) | bool
+            - inventory_hostname in groups['primary'] or
+              inventory_hostname in groups['secondary']
 
-    - name: Publish and reload the source routes while traffic is held
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.upgrade
-        tasks_from: pgdog_cutover_apply
-      when: logical_pgdog_cutover
+        - name: Publish and reload the source routes while traffic is held
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: pgdog_cutover_apply
+          when: logical_pgdog_cutover
+      rescue:
+        - name: Undo a PgDog cutover that failed before its routes were recorded
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.upgrade
+            tasks_from: pgdog_cutover_abort
+          when: logical_pgdog_cutover
+
+        - name: Stop after the failed switchover step
+          ansible.builtin.fail:
+            msg: >-
+              {{ ansible_failed_task.name | default('A switchover step') }} failed:
+              {{ ansible_failed_result.msg | default('see the error above') }}
+          run_once: true # noqa run-once
 
     - name: Delete the reverse subscription on the old cluster
       ansible.builtin.include_role:

@@ -33,6 +33,15 @@
   when:
     - inventory_hostname in groups['primary']
 
+# if 'pgdog_install' is 'true' and 'pgdog_pool_pause' is 'true'
+# With any_errors_fatal, this runs only after the leader of every selected shard is healthy.
+# Resume here, before the replicas start, so that a replica failure does not keep every router paused.
+- name: Resume PgDog traffic after the leaders of all shards have started
+  ansible.builtin.include_tasks: pgdog_resume.yml
+  when:
+    - hostvars[groups['primary'][0]].pgdog_pool_pause_result is defined
+    - hostvars[groups['primary'][0]].pgdog_pool_pause_result is succeeded
+
 # if 'pgbouncer_install' is 'true' and 'pgbouncer_pool_pause' is 'true'
 - name: Perform RESUME PgBouncer pools on the leader
   ansible.builtin.include_tasks: pgbouncer_resume.yml
@@ -90,9 +99,3 @@
   retries: 300 # max duration 10 minutes
   delay: 2
   changed_when: false
-
-- name: Resume PgDog traffic after all shards have started
-  ansible.builtin.include_tasks: pgdog_resume.yml
-  when:
-    - hostvars[groups['primary'][0]].pgdog_pool_pause_result is defined
-    - hostvars[groups['primary'][0]].pgdog_pool_pause_result is succeeded
