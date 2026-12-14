@@ -1,0 +1,8 @@
+---
+- name: Manage the PgDog collector job
+  ansible.builtin.import_tasks: prometheus.yml
+  vars:
+    netdata_prometheus_job_name: autobase_pgdog
+    netdata_prometheus_job_enabled: "{{ pgdog_install | bool and netdata_pgdog_collector | bool and pgdog_openmetrics_port | int > 0 }}"
+    netdata_prometheus_job_template: pgdog.yml.j2
+  tags: netdata_pgdog

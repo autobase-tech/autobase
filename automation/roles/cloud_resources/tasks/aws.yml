@@ -618,9 +618,11 @@
     - name: Build NLB targets
       ansible.builtin.set_fact:
         nlb_targets: "{{ (nlb_targets | default([])) + [{'Id': item, 'Port': target_port | int}] }}"
-      loop: "{{ instance_ids | default([]) }}"
+      loop: "{{ instance_ids }}"
       vars:
-        instance_ids: "{{ (server_result | default({'results': []})) | json_query('results[].instances[].instance_id') }}"
+        # The tasks of other providers register server_result even when skipped. If a play deploys again, json_query
+        # finds no results there and returns None, which default([]) alone keeps.
+        instance_ids: "{{ server_result | default({}) | json_query('results[].instances[].instance_id') | default([], true) }}"
         target_port: "{{ connection_pooler_port | default('6432') if connection_pooler_enabled | bool else postgresql_port | default('5432') }}"
       when: cloud_load_balancer | bool
 

@@ -38,3 +38,7 @@ class PgDogNodeIdTests(unittest.TestCase):
     def test_rejects_an_exhausted_id_range(self):
         with self.assertRaisesRegex(AnsibleFilterError, "No free PgDog NODE_ID"):
             allocator.pgdog_node_ids(["a", "b"], {"a": "NODE_ID=0\n"}, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

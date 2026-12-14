@@ -1,0 +1,10 @@
+{% set protocol = patroni_restapi_effective_protocol | default(patroni_restapi_protocol) -%}
+{% set address = patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) -%}
+{% set host = '[' ~ address ~ ']' if ':' in address and not address.startswith('[') else address -%}
+app: patroni
+url: {{ (protocol ~ '://' ~ host ~ ':' ~ patroni_restapi_port ~ '/metrics') | to_json }}
+expected_prefix: patroni_
+autodetection_retry: 30
+{% if protocol == 'https' and patroni_restapi_cafile | default(omit) not in [omit, none, ''] -%}
+tls_ca: {{ patroni_restapi_cafile | to_json }}
+{% endif -%}

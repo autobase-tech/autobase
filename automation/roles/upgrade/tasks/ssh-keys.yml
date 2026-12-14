@@ -60,9 +60,11 @@
   changed_when: false
 
 # known_hosts
+# Only hosts in the play exchanged keys above. With target_shard, hosts of other shards are outside the play
+# and have no bind_address, and the upgrade never copies data to them.
 - name: known_hosts | for each host, scan for its ssh public key
   ansible.builtin.command: "ssh-keyscan -trsa -p {{ ansible_ssh_port | default(22) }} {{ hostvars[item]['bind_address'] }}"
-  loop: "{{ groups.get(source_group | default('postgres_cluster', true), []) }}"
+  loop: "{{ groups.get(source_group | default('postgres_cluster', true), []) | intersect(ansible_play_hosts_all) }}"
   register: ssh_known_host_results
   until: ssh_known_host_results is succeeded
   retries: 3

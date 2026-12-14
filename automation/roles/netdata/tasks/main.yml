@@ -29,6 +29,15 @@
 
     - name: Configure PgBouncer monitoring
       ansible.builtin.import_tasks: pgbouncer.yml
+
+    - name: Configure Patroni monitoring
+      ansible.builtin.import_tasks: patroni.yml
+
+    - name: Configure PgDog monitoring
+      ansible.builtin.import_tasks: pgdog.yml
+
+    - name: Configure pgBackRest monitoring
+      ansible.builtin.import_tasks: pgbackrest.yml
   environment: "{{ proxy_env | default({}) }}"
   ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}" # show the error and continue the playbook execution
   when: netdata_install | default(false)| bool

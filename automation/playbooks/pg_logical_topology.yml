@@ -47,3 +47,5 @@
       when:
         - logical_pgdog_cutover
         - inventory_hostname in logical_shards.selected
+        # pg_logical_replication_stop changes no PgDog routes and must clean up any replication setup.
+        - not (logical_skip_database_check | default(false) | bool)
