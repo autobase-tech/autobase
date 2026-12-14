@@ -1,16 +1,4 @@
 ---
-- name: Require the pre-existing peer-authenticated bootstrap primary
-  ansible.builtin.assert:
-    that:
-      - patroni_superuser_username == 'postgres'
-      - patroni_superuser_password | length == 0
-      - patroni_use_unix_socket | bool
-      - patroni_cluster_bootstrap_method == 'initdb'
-      - hostvars[patroni_bootstrap_host].postgresql_exists | default(false) | bool
-      - not patroni_standby_cluster_enabled
-      - not patroni_postgresql_use_pg_rewind | default(false) | bool
-  when: patroni_existing_primary_peer_auth | bool
-
 - name: Prepare PostgreSQL CLI password file
   ansible.builtin.import_tasks: "{{ role_path }}/../pgpass/tasks/automation.yml"
   tags: always

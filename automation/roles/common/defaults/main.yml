@@ -407,7 +407,8 @@ postgresql_pg_ident: []
 #  - { mapname: "", system_username: "", pg_username: "" }
 
 # the password file (~/.pgpass)
-postgresql_pgpass:
+postgresql_pgpass: "{{ [] if patroni_existing_primary_peer_auth | bool else postgresql_default_pgpass }}"
+postgresql_default_pgpass:
   - "localhost:{{ postgresql_port }}:*:{{ patroni_superuser_username }}:{{ patroni_superuser_password }}"
   - "{{ bind_address }}:{{ postgresql_port }}:*:{{ patroni_superuser_username }}:{{ patroni_superuser_password }}"
   - "*:{{ connection_pooler_port }}:*:{{ patroni_superuser_username }}:{{ patroni_superuser_password }}"

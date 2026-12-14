@@ -208,7 +208,9 @@ postgresql:
 {% endfor %}
     superuser:
       username: {{ patroni_superuser_username }}
+{% if not (patroni_existing_primary_peer_auth | default(false) | bool) %}
       password: "{{ patroni_superuser_password }}"
+{% endif %}
 {% for parameter in patroni_superuser_auth_options %}
 {%   if parameter.option == 'sslrootcert' and parameter.value | length > 0 %}
       {{ parameter.option }}: {{ parameter.value }}
