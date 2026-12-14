@@ -34,9 +34,28 @@
       - patroni_config_response.json.failsafe_mode | default(false) | bool
 
 - name: Verify that the healthy Patroni endpoint rejects requests without a client certificate
-  ansible.builtin.uri:
-    url: "{{ patroni_response.url }}"
-    ca_path: "{{ patroni_restapi_cafile }}"
-  register: patroni_without_certificate
-  failed_when: patroni_without_certificate.status != -1 or 'certificate' not in (patroni_without_certificate.msg | lower)
+  # TLS 1.3 can deliver the alert after connect. Read it before an HTTP write can race it and report EPIPE.
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import socket, ssl, sys
+        from urllib.parse import urlsplit
+
+        url = urlsplit(sys.argv[1])
+        context = ssl.create_default_context(cafile=sys.argv[2])
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        with socket.create_connection((url.hostname, url.port), timeout=5) as sock:
+            try:
+                with context.wrap_socket(sock, server_hostname=url.hostname) as tls:
+                    tls.recv(1)
+            except ssl.SSLError as exc:
+                if exc.reason != "TLSV13_ALERT_CERTIFICATE_REQUIRED":
+                    raise
+            else:
+                sys.exit("Expected a TLS certificate-required alert")
+      - "{{ patroni_response.url }}"
+      - "{{ patroni_restapi_cafile }}"
+  changed_when: false
   when: patroni_restapi_verify_client | default('none') == 'required'
