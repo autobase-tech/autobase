@@ -404,6 +404,9 @@ ansible-playbook -i inventory vitabaks.autobase.remove_node \
 - Use the same cloud credentials, `cloud_provider`, `server_location` and `cluster_name` as for `add_node.yml`.
 - The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
   cluster has a VM with the same name, the playbook stops.
+- Prefer the cloud VM name as the inventory hostname, with the IP in `ansible_host`. If the inventory uses the IP as the
+  host key, set the host's `hostname` variable to the cloud VM name. This lets the playbook find the VM when the node is
+  unreachable and no longer appears in cluster membership.
 - The VM is deleted only after the node has left the cluster.
 - GCP deletes disks configured for auto-delete with the VM. Azure deletes attached disks through the VM deletion module.
   Any disks left behind in GCP or Azure require separate cleanup.
