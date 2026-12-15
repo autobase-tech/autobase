@@ -404,8 +404,9 @@ ansible-playbook -i inventory vitabaks.autobase.remove_node \
 - Use the same cloud credentials, `cloud_provider`, `server_location` and `cluster_name` as for `add_node.yml`.
 - The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
   cluster has a VM with the same name, the playbook stops.
-- The VM is deleted only after the node has left the cluster, and only if another node is the Patroni leader.
-- An unavailable or already deleted VM is supported. If deletion fails, run the same command again.
+- The VM is deleted only after the node has left the cluster.
+- An unavailable or already deleted VM is supported. The VM of an unavailable node is deleted only if another node is the Patroni leader.
+- If deletion fails, run the same command again.
 
 #### Moving an existing cluster to multiple zones
 

@@ -715,33 +715,37 @@
           {{ groups['removal_postgres_survivors'] | select('in', removal_shards.members[removal_shards.by_host[removal_node]])
              | first if removal_shards.explicit else removal_host }}
       block:
-        # A node that is unavailable over SSH may still run and may have been promoted since the first check.
-        - name: Fetch Patroni cluster members before deleting the VM
-          become: true
-          ansible.builtin.command: >-
-            patronictl -c {{ hostvars[query_host].patroni_config_file | default('/etc/patroni/patroni.yml') }} list --format=json
-          register: patronictl_list_final
-          changed_when: false
-          environment:
-            PATH: "{{ hostvars[query_host].ansible_env.PATH | default('/usr/bin:/bin') }}:/usr/bin:/usr/local/bin"
-          delegate_to: "{{ query_host }}"
+        # Patroni is already stopped on an available node. An unavailable node may still run,
+        # and may have been promoted since the first check.
+        - name: Check that an unavailable node is not the Patroni leader
+          when: removal_node not in groups.get('removal_available_nodes', [])
+          block:
+            - name: Fetch Patroni cluster members before deleting the VM
+              become: true
+              ansible.builtin.command: >-
+                patronictl -c {{ hostvars[query_host].patroni_config_file | default('/etc/patroni/patroni.yml') }} list --format=json
+              register: patronictl_list_final
+              changed_when: false
+              environment:
+                PATH: "{{ hostvars[query_host].ansible_env.PATH | default('/usr/bin:/bin') }}:/usr/bin:/usr/local/bin"
+              delegate_to: "{{ query_host }}"
 
-        - name: Require another node to be the Patroni leader
-          ansible.builtin.assert:
-            that:
-              - leaders | length == 1
-              - leaders[0].Member | lower != removal_cloud_vm_name
-              - leaders[0].Host | regex_replace(':[0-9]+$', '') not in target_addresses
-            fail_msg: >-
-              The VM '{{ removal_cloud_vm_name }}' was not deleted: the cluster has no leader, or this node is the leader.
-              Current members: {{ patronictl_list_final.stdout }}
-            quiet: true
-          vars:
-            leaders: "{{ patronictl_list_final.stdout | from_json | selectattr('Role', 'in', ['Leader', 'Standby Leader']) | list }}"
-            target_addresses:
-              - "{{ removal_node }}"
-              - "{{ hostvars[removal_node].ansible_host | default('') }}"
-              - "{{ hostvars[removal_node].bind_address | default('') }}"
+            - name: Require another node to be the Patroni leader
+              ansible.builtin.assert:
+                that:
+                  - leaders | length == 1
+                  - leaders[0].Member | lower != removal_cloud_vm_name
+                  - leaders[0].Host | regex_replace(':[0-9]+$', '') not in target_addresses
+                fail_msg: >-
+                  The VM '{{ removal_cloud_vm_name }}' was not deleted: the cluster has no leader, or this node is the leader.
+                  Current members: {{ patronictl_list_final.stdout }}
+                quiet: true
+              vars:
+                leaders: "{{ patronictl_list_final.stdout | from_json | selectattr('Role', 'in', ['Leader', 'Standby Leader']) | list }}"
+                target_addresses:
+                  - "{{ removal_node }}"
+                  - "{{ hostvars[removal_node].ansible_host | default('') }}"
+                  - "{{ hostvars[removal_node].bind_address | default('') }}"
 
         - name: Delete the cloud VM with its disks and addresses
           ansible.builtin.include_role:
