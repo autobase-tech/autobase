@@ -1,6 +1,6 @@
 ---
 # Find the VM of a PostgreSQL node before removing the node (remove_node.yml with remove_vm).
-# Variables: cloud_vm_name, cloud_vm_addresses, cloud_vm_shard_id (empty if the cluster is not sharded), cloud_vm_reachable.
+# Variables: cloud_vm_name, cloud_vm_addresses, cloud_vm_shard_tag (empty if the cluster is not sharded), cloud_vm_reachable.
 # Sets cloud_vm: the VMs with this name as a list of { id, zone, cluster, shard, ips }. It is empty if the VM is already deleted.
 # Another cluster can use the same cluster_name, so the address is checked in addition to the name and tags.
 
@@ -177,10 +177,12 @@
       - cloud_vm | length == 1 or not cloud_vm_reachable | bool
       - cloud_vm | rejectattr('cluster', 'equalto', cluster_name) | list | length == 0
       - cloud_vm | length == 0 or cloud_vm[0].ips | intersect(cloud_vm_addresses | select) | length > 0
-      - cloud_vm | map(attribute='shard') | reject('equalto', '') | reject('match', '^' ~ cloud_vm_shard_id ~ '-of-') | list | length == 0
+      - cloud_vm | map(attribute='shard') | difference(['', cloud_vm_shard_tag]) | length == 0
     fail_msg: >-
       Cannot identify the VM of node '{{ cloud_vm_name }}' in cluster '{{ cluster_name }}'. Found: {{ cloud_vm }}.
       The VM must have the tag of this cluster and an address of the node: {{ cloud_vm_addresses | select | unique | join(', ') }}.
+      {{ 'If present, the shard tag must be ' ~ cloud_vm_shard_tag ~ '.' if cloud_vm_shard_tag
+         else 'An unsharded VM must have no shard tag.' }}
       Nothing was changed. Check the cloud credentials, and the VM name, tags and addresses at the cloud provider.
     quiet: true
 

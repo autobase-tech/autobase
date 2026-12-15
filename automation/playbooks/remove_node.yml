@@ -300,7 +300,9 @@
               - "{{ removal_node }}"
               - "{{ hostvars[removal_node].ansible_host | default('') }}"
               - "{{ hostvars[removal_node].bind_address | default('') }}"
-            cloud_vm_shard_id: "{{ removal_shards.by_host[removal_node] if removal_shards.explicit else '' }}"
+            cloud_vm_shard_tag: >-
+              {{ removal_shards.by_host[removal_node] ~ '-of-' ~ (removal_shards.ids | length)
+                 if removal_shards.explicit else '' }}
             cloud_vm_reachable: "{{ removal_node in groups.get('removal_available_nodes', []) }}"
 
 - name: vitabaks.autobase.remove_node | Remove node from PostgreSQL cluster
