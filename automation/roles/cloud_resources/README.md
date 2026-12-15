@@ -390,6 +390,23 @@ Migrate these frontends separately before relying on them during a zone failure;
 Changing `database_public_access` for an existing load balancer also requires a separate frontend migration.
 A Standard public IP without explicit zones may already be zone redundant and does not trigger this warning.
 
+#### Delete a replica and its VM
+
+By default, `remove_node.yml` removes a node from the PostgreSQL cluster and keeps its VM. Set `remove_vm=true` to also
+delete the VM, its system and data disks, its network interface and its public IP address:
+
+```bash
+ansible-playbook -i inventory vitabaks.autobase.remove_node \
+  -e node_to_remove=10.0.0.3 -e remove_vm=true \
+  -e cloud_provider=aws -e server_location=eu-central-1 -e cluster_name=postgres-cluster-01
+```
+
+- Use the same cloud credentials, `cloud_provider`, `server_location` and `cluster_name` as for `add_node.yml`.
+- The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
+  cluster has a VM with the same name, the playbook stops.
+- The VM is deleted only after the node has left the cluster, and only if another node is the Patroni leader.
+- An unavailable or already deleted VM is supported. If deletion fails, run the same command again.
+
 #### Moving an existing cluster to multiple zones
 
 Configure the target zones with `server_zones_count`, optionally `server_zones` and `server_placement`, while keeping the existing cluster network:
@@ -400,7 +417,7 @@ Configure the target zones with `server_zones_count`, optionally `server_zones` 
 
 Replace replicas one at a time:
 
-1. Remove a replica using `remove_node.yml`, delete its cloud VM and wait for deletion to finish (`terminated` for EC2).
+1. Remove a replica and its VM using `remove_node.yml` with `remove_vm=true` (see [Delete a replica and its VM](#delete-a-replica-and-its-vm)).
 2. Add it again using `add_node.yml` with the same VM layout. The role applies the new placement and updates the load balancers.
 3. Repeat for the remaining replicas. Switch over to a replica before replacing the primary.
 

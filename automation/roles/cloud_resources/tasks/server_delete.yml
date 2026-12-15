@@ -1,0 +1,141 @@
+---
+# Delete one VM with its disks and addresses. Run server_find.yml first: it checks the VM and sets cloud_vm.
+# Each step succeeds if the resource is already deleted, so a failed run can be repeated.
+
+# AWS deletes the volumes and the network interface together with the instance.
+- name: "AWS: Delete EC2 instance"
+  amazon.aws.ec2_instance:
+    access_key: "{{ aws_credentials.access_key | default(omit) }}"
+    secret_key: "{{ aws_credentials.secret_key | default(omit) }}"
+    session_token: "{{ aws_credentials.session_token | default(omit) }}"
+    region: "{{ server_location }}"
+    instance_ids: ["{{ item.id }}"]
+    state: absent
+    wait: true
+    wait_timeout: 600
+  loop: "{{ cloud_vm }}"
+  loop_control:
+    label: "{{ cloud_vm_name }}"
+  when: cloud_provider | lower == 'aws'
+
+- name: Delete the server in GCP
+  when: cloud_provider | lower == 'gcp'
+  block:
+    - name: "GCP: Delete VM instance"
+      google.cloud.gcp_compute_instance:
+        auth_kind: serviceaccount
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        zone: "{{ item.zone }}"
+        name: "{{ item.id }}"
+        state: absent
+      loop: "{{ cloud_vm }}"
+      loop_control:
+        label: "{{ cloud_vm_name }}"
+
+    # Disks are deleted together with the VM unless auto-delete was disabled.
+    - name: "GCP: Delete remaining disks"
+      google.cloud.gcp_compute_disk:
+        auth_kind: serviceaccount
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        zone: "{{ item.0 }}"
+        name: "{{ cloud_vm_name }}-{{ item.1 }}"
+        state: absent
+      loop: "{{ gcp_cluster_zones.resources | map(attribute='name') | product(['system', 'storage']) | list }}"
+      loop_control:
+        label: "{{ cloud_vm_name }}-{{ item.1 }} ({{ item.0 }})"
+
+- name: Delete the server in Azure
+  when: cloud_provider | lower == 'azure'
+  vars:
+    azure_vm_resource_group: "{{ azure_resource_group | default('postgres-cluster-resource-group-' ~ server_location, true) }}"
+  block:
+    # The module also deletes the attached disks, the network interface and the public IP address.
+    - name: "Azure: Delete virtual machine"
+      azure.azcollection.azure_rm_virtualmachine:
+        resource_group: "{{ azure_vm_resource_group }}"
+        name: "{{ item.id }}"
+        state: absent
+      loop: "{{ cloud_vm }}"
+      loop_control:
+        label: "{{ cloud_vm_name }}"
+
+    - name: "Azure: Delete remaining network interface"
+      azure.azcollection.azure_rm_networkinterface:
+        resource_group: "{{ azure_vm_resource_group }}"
+        name: "{{ cloud_vm_name }}-network-interface"
+        state: absent
+
+    - name: "Azure: Delete remaining public IP address"
+      azure.azcollection.azure_rm_publicipaddress:
+        resource_group: "{{ azure_vm_resource_group }}"
+        name: "{{ cloud_vm_name }}-public-ip"
+        state: absent
+
+    - name: "Azure: Gather information about remaining disks"
+      azure.azcollection.azure_rm_manageddisk_info:
+        resource_group: "{{ azure_vm_resource_group }}"
+      register: azure_remaining_disks
+
+    # Azure names the disks of a VM '<vm>_OsDisk_1_<id>' and '<vm>_disk2_<id>'.
+    - name: "Azure: Delete remaining disks"
+      azure.azcollection.azure_rm_manageddisk:
+        resource_group: "{{ azure_vm_resource_group }}"
+        name: "{{ item.name }}"
+        state: absent
+      loop: >-
+        {{ azure_remaining_disks.ansible_info.azure_managed_disk | default([]) | rejectattr('managed_by')
+           | selectattr('name', 'match', '(?i)^' ~ (cloud_vm_name | regex_escape) ~ '_(OsDisk_[0-9]+|disk[0-9]+)_[0-9a-f]+$') | list }}
+      loop_control:
+        label: "{{ item.name }}"
+
+- name: Delete the server in DigitalOcean
+  when: cloud_provider | lower in ['digitalocean', 'do']
+  block:
+    - name: "DigitalOcean: Delete Droplet"
+      community.digitalocean.digital_ocean_droplet:
+        oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"
+        state: absent
+        id: "{{ item.id }}"
+      loop: "{{ cloud_vm }}"
+      loop_control:
+        label: "{{ cloud_vm_name }}"
+      register: droplet_absent
+      until: droplet_absent is success
+      retries: 3
+      delay: 5
+
+    - name: "DigitalOcean: Delete Block Storage"
+      community.digitalocean.digital_ocean_block_storage:
+        oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"
+        state: absent
+        command: create
+        volume_name: "{{ cloud_vm_name }}-storage"
+        region: "{{ server_location }}"
+      register: block_storage_absent
+      until: block_storage_absent is success
+      retries: 6
+      delay: 10
+
+- name: Delete the server in Hetzner Cloud
+  when: cloud_provider | lower == 'hetzner'
+  block:
+    - name: "Hetzner Cloud: Delete server"
+      hetzner.hcloud.server:
+        api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
+        id: "{{ item.id }}"
+        state: absent
+      loop: "{{ cloud_vm }}"
+      loop_control:
+        label: "{{ cloud_vm_name }}"
+
+    - name: "Hetzner Cloud: Delete volume"
+      hetzner.hcloud.volume:
+        api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
+        name: "{{ cloud_vm_name }}-storage"
+        state: absent
+      register: hetzner_volume_absent
+      until: hetzner_volume_absent is success
+      retries: 3
+      delay: 5
