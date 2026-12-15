@@ -188,4 +188,4 @@
   ansible.builtin.debug:
     msg: >-
       {{ 'VM ' ~ cloud_vm_name ~ ' will be deleted after the node leaves the cluster.' if cloud_vm | length > 0
-         else 'VM ' ~ cloud_vm_name ~ ' no longer exists. Only its remaining disks and addresses will be deleted.' }}
+         else 'VM ' ~ cloud_vm_name ~ ' no longer exists.' }}

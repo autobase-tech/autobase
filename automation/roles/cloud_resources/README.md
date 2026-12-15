@@ -405,6 +405,8 @@ ansible-playbook -i inventory vitabaks.autobase.remove_node \
 - The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
   cluster has a VM with the same name, the playbook stops.
 - The VM is deleted only after the node has left the cluster.
+- GCP deletes disks configured for auto-delete with the VM. Azure deletes attached disks through the VM deletion module.
+  Any disks left behind in GCP or Azure require separate cleanup.
 - An unavailable or already deleted VM is supported. The VM of an unavailable node is deleted only if another node is the Patroni leader.
 - If deletion fails, run the same command again.
 

@@ -18,33 +18,19 @@
     label: "{{ cloud_vm_name }}"
   when: cloud_provider | lower == 'aws'
 
-- name: Delete the server in GCP
+# GCP deletes disks configured for auto-delete together with the instance.
+- name: "GCP: Delete VM instance"
+  google.cloud.gcp_compute_instance:
+    auth_kind: serviceaccount
+    service_account_contents: "{{ gcp_service_account_contents }}"
+    project: "{{ gcp_project }}"
+    zone: "{{ item.zone }}"
+    name: "{{ item.id }}"
+    state: absent
+  loop: "{{ cloud_vm }}"
+  loop_control:
+    label: "{{ cloud_vm_name }}"
   when: cloud_provider | lower == 'gcp'
-  block:
-    - name: "GCP: Delete VM instance"
-      google.cloud.gcp_compute_instance:
-        auth_kind: serviceaccount
-        service_account_contents: "{{ gcp_service_account_contents }}"
-        project: "{{ gcp_project }}"
-        zone: "{{ item.zone }}"
-        name: "{{ item.id }}"
-        state: absent
-      loop: "{{ cloud_vm }}"
-      loop_control:
-        label: "{{ cloud_vm_name }}"
-
-    # Disks are deleted together with the VM unless auto-delete was disabled.
-    - name: "GCP: Delete remaining disks"
-      google.cloud.gcp_compute_disk:
-        auth_kind: serviceaccount
-        service_account_contents: "{{ gcp_service_account_contents }}"
-        project: "{{ gcp_project }}"
-        zone: "{{ item.0 }}"
-        name: "{{ cloud_vm_name }}-{{ item.1 }}"
-        state: absent
-      loop: "{{ gcp_cluster_zones.resources | map(attribute='name') | product(['system', 'storage']) | list }}"
-      loop_control:
-        label: "{{ cloud_vm_name }}-{{ item.1 }} ({{ item.0 }})"
 
 - name: Delete the server in Azure
   when: cloud_provider | lower == 'azure'
@@ -72,23 +58,6 @@
         resource_group: "{{ azure_vm_resource_group }}"
         name: "{{ cloud_vm_name }}-public-ip"
         state: absent
-
-    - name: "Azure: Gather information about remaining disks"
-      azure.azcollection.azure_rm_manageddisk_info:
-        resource_group: "{{ azure_vm_resource_group }}"
-      register: azure_remaining_disks
-
-    # Azure names the disks of a VM '<vm>_OsDisk_1_<id>' and '<vm>_disk2_<id>'.
-    - name: "Azure: Delete remaining disks"
-      azure.azcollection.azure_rm_manageddisk:
-        resource_group: "{{ azure_vm_resource_group }}"
-        name: "{{ item.name }}"
-        state: absent
-      loop: >-
-        {{ azure_remaining_disks.ansible_info.azure_managed_disk | default([]) | rejectattr('managed_by')
-           | selectattr('name', 'match', '(?i)^' ~ (cloud_vm_name | regex_escape) ~ '_(OsDisk_[0-9]+|disk[0-9]+)_[0-9a-f]+$') | list }}
-      loop_control:
-        label: "{{ item.name }}"
 
 - name: Delete the server in DigitalOcean
   when: cloud_provider | lower in ['digitalocean', 'do']
