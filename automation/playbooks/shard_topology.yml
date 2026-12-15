@@ -67,7 +67,7 @@
           - not (pg_probackup_install | default(false) | bool) or pg_probackup_instance | default(expected_scope) == expected_scope
         fail_msg: Explicit shards require PgDog and a backup namespace matching the generated Patroni scope.
       vars:
-        expected_scope: "{{ cluster_name }}-shard{{ shard_id }}"
+        expected_scope: "{{ cluster_name ~ ('-shard' ~ shard_id if autobase_shards.ids | length > 1 else '') }}"
       when: autobase_shards.explicit and inventory_hostname in groups['postgres_cluster']
 
     - name: Report that cluster_vip is not used with PgDog

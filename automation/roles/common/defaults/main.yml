@@ -16,8 +16,10 @@ cluster_name: "{{ patroni_cluster_name | default('postgres-cluster') }}"
 # Fall back to patroni_cluster_name for backward compatibility with existing inventories.
 
 # Patroni DCS scope and default namespace for shard-local backups.
-# An unsharded cluster uses cluster_name as its scope.
-patroni_scope: "{{ cluster_name ~ ('-shard' ~ shard_id if shard_id is defined else '') }}"
+# Without shards or with a single shard, the scope is cluster_name.
+patroni_scope: >-
+  {{ cluster_name ~ ('-shard' ~ shard_id if shard_id is defined and
+     (logical_shards if logical_shards is defined else autobase_shards).members | length > 1 else '') }}
 
 # Members on the same side of a blue-green pair.
 logical_shard_hosts: >-

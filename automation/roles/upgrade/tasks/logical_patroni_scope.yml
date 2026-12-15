@@ -20,7 +20,7 @@
       Check cluster_name and shard_id in the upgrade inventory.
   vars:
     actual_scope: "{{ patroni_result.json.patroni.scope | default('unknown') }}"
-    expected_scope: "{{ cluster_name }}-shard{{ shard_id }}"
+    expected_scope: "{{ cluster_name ~ ('-shard' ~ shard_id if logical_shards.members | length > 1 else '') }}"
   when:
     - logical_shards.explicit
     - actual_scope != expected_scope

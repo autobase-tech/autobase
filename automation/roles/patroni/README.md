@@ -9,7 +9,7 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 | Variable                           | Default              | Description                                                                                                       |
 | ---------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `cluster_name` | `postgres-cluster` | Logical cluster name for shared resources. Existing inventories can omit it and keep their explicit `patroni_cluster_name`. |
-| `patroni_scope` | `cluster_name`, with `-shardN` appended when `shard_id` is set | Patroni DCS scope and default namespace for shard-local backups. |
+| `patroni_scope` | `cluster_name`, with `-shardN` appended if the cluster has several shards | Patroni DCS scope and default namespace for shard-local backups. |
 | `patroni_tags` | Unset | Comma-separated `key=value` tags for this Patroni member, for example `nosync=true,nofailover=true`. |
 | `patroni_replicatefrom` | Unset | Set on a replica to the upstream member name shown by `patronictl list` for cascading replication. In a sharded deployment, the upstream must be in the same shard. |
 | `patroni_superuser_username`       | `"postgres"`         | PostgreSQL superuser username                                                                                     |
