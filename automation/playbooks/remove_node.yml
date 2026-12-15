@@ -485,6 +485,7 @@
   hosts: etcd_cluster:&removal_available_nodes
   become: true
   gather_facts: false
+  any_errors_fatal: true
 
   tasks:
     - block:
@@ -528,6 +529,7 @@
   hosts: consul_instances:&removal_available_nodes
   become: true
   gather_facts: true
+  any_errors_fatal: true
   vars:
     consul_removal_delegate: "{{ groups['consul_instances'] | intersect(groups['removal_available_nodes']) | difference([target_node]) | first }}"
     consul_http_addr: "{% if consul_tls_enable | default(true) | bool %}https{% else %}http{% endif %}://127.0.0.1:8500"
@@ -641,6 +643,7 @@
   hosts: postgres_cluster:&removal_postgres_survivors
   become: true
   gather_facts: true
+  any_errors_fatal: true
   tasks:
     - name: Update patroni config file
       ansible.builtin.include_role:
