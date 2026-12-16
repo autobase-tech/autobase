@@ -890,6 +890,8 @@
           {{ patroni_restapi_port }}/standby-leader"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: standby_leader_result
       until: standby_leader_result.status == 200
       retries: "{{ (cluster_restore_timeout | default(86400)) | int // 30 }}" # timeout 24 hours
@@ -916,6 +918,8 @@
           {{ patroni_restapi_port }}/leader"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: result
       until: result.status == 200
       retries: "{{ 10 if not pgbackrest_patroni_cluster_clean_bootstrap | default(false) else (cluster_restore_timeout | default(86400)) | int // 30 }}"
@@ -1095,6 +1099,8 @@
           {{ patroni_restapi_port }}/health"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: replica_result
       until: replica_result.status == 200
       retries: "{{ (cluster_restore_timeout | default(86400)) | int // 30 }}" # timeout 24 hours

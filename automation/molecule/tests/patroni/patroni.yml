@@ -9,6 +9,8 @@
     return_content: true
     status_code: [200, 503]
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_response
   failed_when: "'running' not in patroni_response.json.state"
 
@@ -21,6 +23,8 @@
     method: GET
     return_content: true
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_config_response
 
 - name: Verify the Patroni scope and dynamic configuration of each shard
@@ -28,3 +32,30 @@
     that:
       - patroni_response.json.patroni.scope == (cluster_name ~ '-shard' ~ shard_id if shard_id is defined else cluster_name)
       - patroni_config_response.json.failsafe_mode | default(false) | bool
+
+- name: Verify that the healthy Patroni endpoint rejects requests without a client certificate
+  # TLS 1.3 can deliver the alert after connect. Read it before an HTTP write can race it and report EPIPE.
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import socket, ssl, sys
+        from urllib.parse import urlsplit
+
+        url = urlsplit(sys.argv[1])
+        context = ssl.create_default_context(cafile=sys.argv[2])
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        with socket.create_connection((url.hostname, url.port), timeout=5) as sock:
+            try:
+                with context.wrap_socket(sock, server_hostname=url.hostname) as tls:
+                    tls.recv(1)
+            except ssl.SSLError as exc:
+                if exc.reason != "TLSV13_ALERT_CERTIFICATE_REQUIRED":
+                    raise
+            else:
+                sys.exit("Expected a TLS certificate-required alert")
+      - "{{ patroni_response.url }}"
+      - "{{ patroni_restapi_cafile }}"
+  changed_when: false
+  when: patroni_restapi_verify_client | default('none') == 'required'

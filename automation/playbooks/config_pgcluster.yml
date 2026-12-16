@@ -60,6 +60,16 @@
         postgresql_cluster_maintenance: true
       tags: always
 
+    - name: Check externally provisioned Patroni client files before discovery
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - patroni_restapi_verify_client != 'none'
+        - not (tls_cert_generate | bool) or patroni_restapi_client_certfile != patroni_restapi_certfile
+      tags: always
+
     # When enabling TLS on an existing non-TLS cluster, the desired protocol is HTTPS,
     # while the running Patroni API still uses HTTP until its configuration is reloaded.
     # Probe the desired protocol first; the leader check falls back to the current one.
@@ -73,6 +83,8 @@
         status_code: [200, 503]
         validate_certs: false
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_restapi_probe
       changed_when: false
       failed_when: false
@@ -93,6 +105,8 @@
         # validation only while using fallback HTTPS during an HTTPS-to-HTTP transition.
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_leader_result
       changed_when: false
       failed_when: false
@@ -212,6 +226,12 @@
       when:
         - tls_cert_generate | default(true) | bool
         - not autobase_shards.explicit or target_shard | default('all') == 'all'
+
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      tags: always
 
     - name: Build a firewall_ports_dynamic_var
       ansible.builtin.set_fact:
@@ -377,6 +397,8 @@
             | default('8008') }}/leader
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: current_patroni_leader_result
       changed_when: false
       failed_when: false
