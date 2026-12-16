@@ -514,11 +514,15 @@
         private_networks:
           - "{{ server_network }}"
         firewalls: "{{ firewalls_list }}"
+        # Existing servers of this cluster receive changes of 'cloud_provider_tags'; labels set by others are kept,
+        # and the shard identity is only verified, never rewritten. Other existing servers keep their labels.
         labels: >-
           {{
             cloud_provider_tags | combine({'Cluster': cluster_name}, cloud_shard_identities.get(cloud_server_names[idx], {}))
-            if (server_info.results[idx].hcloud_server_info | default([]) | length == 0)
-            else omit
+            if existing_server | length == 0
+            else (existing_server[0].labels | default({}) | combine(cloud_provider_tags, {'Cluster': cluster_name})
+                  if (existing_server[0].labels | default({})).get('Cluster') == cluster_name
+                  else omit)
           }}
       loop: "{{ range(0, cloud_server_names | length) | list }}"
       loop_control:
@@ -526,6 +530,7 @@
         label: "{{ cloud_server_names[idx] }}"
       register: server_result
       vars:
+        existing_server: "{{ server_info.results[idx].hcloud_server_info | default([]) }}"
         firewalls_list: >-
           {{
             ([cluster_name + '-public-firewall'] if cloud_firewall | bool and
