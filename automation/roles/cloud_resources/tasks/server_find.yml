@@ -1,7 +1,9 @@
 ---
 # Find the VM of a PostgreSQL node before removing the node (remove_node.yml with remove_vm).
-# Variables: cloud_vm_name, cloud_vm_addresses, cloud_vm_shard_tag (empty if the cluster is not sharded), cloud_vm_reachable.
-# Sets cloud_vm: the VMs with this name as a list of { id, zone, cluster, shard, ips }. It is empty if the VM is already deleted.
+# Variables: cloud_vm_name, cloud_vm_addresses, cloud_vm_shard_tag (empty if the cluster is not sharded), cloud_vm_reachable,
+# cloud_vm_name_is_set (the name comes from the 'hostname' variable and not from the inventory key).
+# If cloud_vm_name is an IP address, the VM name is unknown: the VM with this address is only reported, not deleted.
+# Sets cloud_vm: the VMs found as a list of { name, id, zone, cluster, shard, ips }. It is empty if the VM is already deleted.
 # Another cluster can use the same cluster_name, so the address is checked in addition to the name and tags.
 
 - name: Validate the cloud provider
@@ -91,11 +93,10 @@
         resource_group: "{{ azure_resource_group | default('postgres-cluster-resource-group-' ~ server_location, true) }}"
       register: azure_cluster_vms
 
-    - name: "Azure: Gather information about the network interface of the VM"
+    - name: "Azure: Gather information about network interfaces"
       azure.azcollection.azure_rm_networkinterface_info:
         resource_group: "{{ azure_resource_group | default('postgres-cluster-resource-group-' ~ server_location, true) }}"
-        name: "{{ cloud_vm_name }}-network-interface"
-      register: azure_vm_interface
+      register: azure_vm_interfaces
 
     - name: "Set variable: cloud_cluster_vms"
       ansible.builtin.set_fact:
@@ -105,8 +106,8 @@
           {%- set tags = vm.tags | default({}, true) -%}
           {%- set _ = result.append({'name': vm.name, 'id': vm.name, 'zone': '', 'cluster': tags.get('Cluster', ''),
                 'shard': tags.get('autobase-shard', ''),
-                'ips': azure_vm_interface.networkinterfaces | map(attribute='ip_configurations') | flatten
-                       | map(attribute='private_ip_address') | list if vm.name == cloud_vm_name else []}) -%}
+                'ips': azure_vm_interfaces.networkinterfaces | selectattr('name', 'equalto', vm.name ~ '-network-interface')
+                       | map(attribute='ip_configurations') | flatten | map(attribute='private_ip_address') | list}) -%}
           {%- endfor -%}
           {{ result }}
 
@@ -159,7 +160,17 @@
 
 - name: "Set variable: cloud_vm"
   ansible.builtin.set_fact:
-    cloud_vm: "{{ cloud_cluster_vms | selectattr('name', 'equalto', cloud_vm_name) | list }}"
+    cloud_vm: "{{ vms_by_name if vms_by_name | length > 0 else vms_by_address }}"
+  vars:
+    vms_by_name: "{{ cloud_cluster_vms | selectattr('name', 'equalto', cloud_vm_name) | list }}"
+    vms_by_address: >-
+      {%- set result = [] -%}
+      {%- for vm in cloud_cluster_vms if vm.cluster == cluster_name -%}
+      {%- if vm.ips | intersect(cloud_vm_addresses | select | list) | length > 0 -%}
+      {%- set _ = result.append(vm) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ result }}
 
 # The cluster keeps at least one VM, so an empty list means wrong credentials or a wrong location.
 - name: Check that the cluster is visible at the cloud provider
@@ -170,20 +181,43 @@
       Check the cloud credentials, cloud_provider and server_location.
     quiet: true
 
+# The address of a deleted VM can be reused by another VM of the same cluster and shard, so the address alone is not enough.
+- name: Require the name of the VM to delete
+  ansible.builtin.assert:
+    that: cloud_vm_name is not match('^([0-9.]+|.*:.*)$')
+    fail_msg: >-
+      The VM name of node '{{ cloud_vm_name }}' is unknown. Nothing was changed.
+      {{ 'VM with an address of this node in cluster ' ~ cluster_name ~ ': ' ~ (cloud_vm | map(attribute='name') | join(', '))
+         ~ '. Make sure that it is the VM of the node being removed.' if cloud_vm | length > 0
+         else 'No VM of cluster ' ~ cluster_name ~ ' has an address of this node.' }}
+      Set the 'hostname' variable of this node in the inventory to the name of its cloud VM, even if the VM is already deleted.
+    quiet: true
+
 - name: Check that the VM to delete belongs to the node being removed
   ansible.builtin.assert:
     that:
       - cloud_vm | length <= 1
       - cloud_vm | length == 1 or not cloud_vm_reachable | bool
+      - cloud_vm | rejectattr('name', 'equalto', cloud_vm_name) | list | length == 0
       - cloud_vm | rejectattr('cluster', 'equalto', cluster_name) | list | length == 0
       - cloud_vm | length == 0 or cloud_vm[0].ips | intersect(cloud_vm_addresses | select) | length > 0
       - cloud_vm | map(attribute='shard') | difference(['', cloud_vm_shard_tag]) | length == 0
     fail_msg: >-
       Cannot identify the VM of node '{{ cloud_vm_name }}' in cluster '{{ cluster_name }}'. Found: {{ cloud_vm }}.
-      The VM must have the tag of this cluster and an address of the node: {{ cloud_vm_addresses | select | unique | join(', ') }}.
+      The VM must have the name of the node, the tag of this cluster and an address of the node: {{ cloud_vm_addresses | select | unique | join(', ') }}.
       {{ 'If present, the shard tag must be ' ~ cloud_vm_shard_tag ~ '.' if cloud_vm_shard_tag
          else 'An unsharded VM must have no shard tag.' }}
       Nothing was changed. Check the cloud credentials, and the VM name, tags and addresses at the cloud provider.
+    quiet: true
+
+# A wrong name looks the same as a deleted VM, so do not report a VM that still runs under another name as deleted.
+- name: Require the hostname variable and an IP address to accept that the VM is already deleted
+  ansible.builtin.assert:
+    that: cloud_vm | length > 0 or (cloud_vm_name_is_set | bool and cloud_vm_addresses | select('match', '^([0-9.]+|.*:.*)$') | list | length > 0)
+    fail_msg: >-
+      VM '{{ cloud_vm_name }}' was not found in cluster '{{ cluster_name }}', but it may have another name. Nothing was changed.
+      If the VM is already deleted, set the 'hostname' variable of this node in the inventory to the name of the VM
+      and 'ansible_host' to its IP address.
     quiet: true
 
 - name: Show the VM to delete

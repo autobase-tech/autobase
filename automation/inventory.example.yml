@@ -30,7 +30,7 @@ all:
     postgres_cluster:
       vars:
         hostname: "{{ inventory_hostname }}"
-        bind_address: "{{ ansible_host }}"
+        bind_address: "{{ ansible_host | default(inventory_hostname) }}"
       children:
         master:
           hosts:

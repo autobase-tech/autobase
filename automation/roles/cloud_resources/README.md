@@ -405,12 +405,18 @@ ansible-playbook -i inventory vitabaks.autobase.remove_node \
 - The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
   cluster has a VM with the same name, the playbook stops.
 - Prefer the cloud VM name as the inventory hostname, with the IP in `ansible_host`. If the inventory uses the IP as the
-  host key, set the host's `hostname` variable to the cloud VM name. This lets the playbook find the VM when the node is
-  unreachable and no longer appears in cluster membership.
+  host key, set the host's `hostname` variable to the cloud VM name.
+- A node whose inventory key is an IP address requires `hostname`. Without it, the playbook stops before
+  changing the cluster and reports any VM of the cluster using that IP. For GCP and Azure it checks the private IP.
+  Verify the VM name before setting `hostname`, since another replica can reuse the address.
+- For a reachable node, the playbook compares this name (`hostname`, or the inventory key if it is not set) with the short
+  hostname reported over SSH and stops before changing the cluster if they differ. Use the VM name without a domain.
 - The VM is deleted only after the node has left the cluster.
 - GCP deletes disks configured for auto-delete with the VM. Azure deletes attached disks through the VM deletion module.
   Any disks left behind in GCP or Azure require separate cleanup.
-- An unavailable or already deleted VM is supported. The VM of an unavailable node is deleted only if another node is the Patroni leader.
+- An unavailable or already deleted VM is supported. To remove a node whose VM is already deleted, set `hostname` to the VM name
+  and specify the IP address of the node: otherwise the playbook stops, because the VM may exist under another name.
+- The VM of an unavailable node is deleted only if another node is the Patroni leader.
 - If deletion fails, run the same command again.
 
 #### Moving an existing cluster to multiple zones

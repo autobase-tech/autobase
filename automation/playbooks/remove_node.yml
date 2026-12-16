@@ -270,6 +270,16 @@
         removal_host: "{{ groups['removal_postgres_survivors'] | first }}"
         removal_node: "{{ hostvars[removal_host].target_node }}"
         removal_shards: "{{ hostvars[removal_host].autobase_shards }}"
+        removal_node_reachable: "{{ removal_node in groups.get('removal_available_nodes', []) }}"
+        removal_inventory_hostname: "{{ hostvars[removal_node].hostname | default('', true) | trim | lower }}"
+        # An IP address is not a name: another VM can reuse it.
+        removal_hostname_is_set: "{{ removal_inventory_hostname is not match('^([0-9.]*|.*:.*)$') }}"
+        removal_expected_hostname: >-
+          {{ removal_inventory_hostname if removal_hostname_is_set
+             else removal_node | lower if removal_node is not match('^([0-9.]+|.*:.*)$') else '' }}
+        removal_actual_hostname: >-
+          {{ hostvars[removal_node].removal_node_facts.ansible_facts.ansible_hostname | default('') | lower
+             if removal_node_reachable else '' }}
       block:
         # A partial run could delete the VM of a node that is still in the cluster.
         - name: Require a complete run to delete the cloud VM
@@ -281,12 +291,23 @@
             fail_msg: remove_vm deletes the VM of a PostgreSQL node and cannot be used with tags.
             quiet: true
 
-        # The cloud role sets the host name of every VM to the VM name.
+        - name: Verify the hostname reported over SSH
+          ansible.builtin.assert:
+            that: removal_actual_hostname == removal_expected_hostname
+            fail_msg: >-
+              Node '{{ removal_node }}' reports hostname '{{ removal_actual_hostname | default('unknown', true) }}'
+              over SSH, but the inventory expects '{{ removal_expected_hostname }}'. The cluster was not changed.
+              Check that the inventory points to the right server and set 'hostname' of this node to the name of its cloud VM.
+            quiet: true
+          when:
+            - removal_node_reachable
+            - removal_expected_hostname | length > 0
+
+        # The name comes only from the inventory: a server or a cluster member found by an IP address may be a replacement VM.
+        # Without a name, keep the IP. server_find reports any VM at that IP and stops.
         - name: "Set variable: removal_cloud_vm_name"
           ansible.builtin.set_fact:
-            removal_cloud_vm_name: >-
-              {{ hostvars[removal_node].ansible_hostname
-                 | default(hostvars[removal_node].hostname | default(hostvars[removal_host].target_node_name)) | lower }}
+            removal_cloud_vm_name: "{{ removal_expected_hostname or removal_node }}"
 
         - name: Find and verify the cloud VM
           ansible.builtin.include_role:
@@ -303,7 +324,8 @@
             cloud_vm_shard_tag: >-
               {{ removal_shards.by_host[removal_node] ~ '-of-' ~ (removal_shards.ids | length)
                  if removal_shards.explicit else '' }}
-            cloud_vm_reachable: "{{ removal_node in groups.get('removal_available_nodes', []) }}"
+            cloud_vm_reachable: "{{ removal_node_reachable }}"
+            cloud_vm_name_is_set: "{{ removal_hostname_is_set }}"
 
 - name: vitabaks.autobase.remove_node | Remove node from PostgreSQL cluster
   hosts: postgres_cluster:&removal_available_nodes
@@ -752,7 +774,7 @@
                   - "{{ hostvars[removal_node].ansible_host | default('') }}"
                   - "{{ hostvars[removal_node].bind_address | default('') }}"
 
-        - name: Delete the cloud VM with its disks and addresses
+        - name: Delete the cloud VM with its disks
           ansible.builtin.include_role:
             name: vitabaks.autobase.cloud_resources
             tasks_from: server_delete
