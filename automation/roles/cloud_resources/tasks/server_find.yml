@@ -106,7 +106,8 @@
           {%- set tags = vm.tags | default({}, true) -%}
           {%- set _ = result.append({'name': vm.name, 'id': vm.name, 'zone': '', 'cluster': tags.get('Cluster', ''),
                 'shard': tags.get('autobase-shard', ''),
-                'ips': azure_vm_interfaces.networkinterfaces | selectattr('name', 'equalto', vm.name ~ '-network-interface')
+                'ips': azure_vm_interfaces.networkinterfaces
+                       | selectattr('name', 'in', vm.network_interface_names | default([], true))
                        | map(attribute='ip_configurations') | flatten | map(attribute='private_ip_address') | list}) -%}
           {%- endfor -%}
           {{ result }}
