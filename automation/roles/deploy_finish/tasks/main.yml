@@ -59,7 +59,7 @@
   vars:
     selected_scopes: >-
       {{ autobase_shards.selected_ids | map('string') | map('regex_replace', '^', cluster_name ~ '-shard') | list
-         if autobase_shards.explicit | default(false) else [] }}
+         if autobase_shards.explicit | default(false) and autobase_shards.ids | length > 1 else [] }}
   register: patronictl_result
   environment:
     PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"

@@ -26,5 +26,8 @@
 - name: Verify the Patroni scope and dynamic configuration of each shard
   ansible.builtin.assert:
     that:
-      - patroni_response.json.patroni.scope == (cluster_name ~ '-shard' ~ shard_id if shard_id is defined else cluster_name)
+      - patroni_response.json.patroni.scope == expected_scope
       - patroni_config_response.json.failsafe_mode | default(false) | bool
+  vars:
+    topology: "{{ groups | vitabaks.autobase.shard_topology(hostvars) }}"
+    expected_scope: "{{ cluster_name ~ ('-shard' ~ shard_id if topology.explicit and topology.ids | length > 1 else '') }}"

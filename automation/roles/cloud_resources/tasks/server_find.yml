@@ -1,0 +1,228 @@
+---
+# Find the VM of a PostgreSQL node before removing the node (remove_node.yml with remove_vm).
+# Variables: cloud_vm_name, cloud_vm_addresses, cloud_vm_shard_tag (empty if the cluster is not sharded), cloud_vm_reachable,
+# cloud_vm_name_is_set (the name comes from the 'hostname' variable and not from the inventory key).
+# If cloud_vm_name is an IP address, the VM name is unknown: the VM with this address is only reported, not deleted.
+# Sets cloud_vm: the VMs found as a list of { name, id, zone, cluster, shard, ips }. It is empty if the VM is already deleted.
+# Another cluster can use the same cluster_name, so the address is checked in addition to the name and tags.
+
+- name: Validate the cloud provider
+  ansible.builtin.assert:
+    that:
+      - cloud_provider | lower in ['aws', 'gcp', 'azure', 'digitalocean', 'do', 'hetzner']
+      - server_location | length > 0
+    fail_msg: To delete a cloud VM, set cloud_provider and server_location to the values used to create the cluster.
+    quiet: true
+
+- name: Import tasks for cloud provider dependencies
+  ansible.builtin.import_tasks: dependencies.yml
+
+- name: Find the server in AWS
+  when: cloud_provider | lower == 'aws'
+  block:
+    - name: Import tasks for the AWS credentials
+      ansible.builtin.import_tasks: aws_credentials.yml
+      vars:
+        aws_assume_role_region: "{{ server_location }}"
+
+    - name: "AWS: Gather information about EC2 instances of the cluster"
+      amazon.aws.ec2_instance_info:
+        access_key: "{{ aws_credentials.access_key | default(omit) }}"
+        secret_key: "{{ aws_credentials.secret_key | default(omit) }}"
+        session_token: "{{ aws_credentials.session_token | default(omit) }}"
+        region: "{{ server_location }}"
+        filters:
+          instance-state-name: [pending, running, shutting-down, stopping, stopped]
+          "tag:Cluster": "{{ cluster_name }}"
+      register: aws_cluster_vms
+
+    - name: "Set variable: cloud_cluster_vms"
+      ansible.builtin.set_fact:
+        cloud_cluster_vms: >-
+          {%- set result = [] -%}
+          {%- for vm in aws_cluster_vms.instances -%}
+          {%- set _ = result.append({'name': vm.tags.get('Name', ''), 'id': vm.instance_id,
+                'zone': vm.placement.availability_zone, 'cluster': cluster_name, 'shard': vm.tags.get('autobase-shard', ''),
+                'ips': [vm.private_ip_address | default(''), vm.public_ip_address | default('')]}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: Find the server in GCP
+  when: cloud_provider | lower == 'gcp'
+  block:
+    - name: Import tasks for the GCP credentials
+      ansible.builtin.import_tasks: gcp_credentials.yml
+
+    - name: "GCP: Gather information about regional zones"
+      vitabaks.autobase.gcp_compute_zones_info:
+        auth_kind: serviceaccount
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        region: "{{ server_location | regex_replace('-[a-z]$', '') }}"
+      register: gcp_cluster_zones
+
+    - name: "GCP: Gather information about VM instances of the cluster"
+      google.cloud.gcp_compute_instance_info:
+        auth_kind: serviceaccount
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        zone: "{{ item }}"
+        filters:
+          - "(labels.cluster = {{ cluster_name | lower | to_json }}) OR (name = {{ cloud_vm_name | to_json }})"
+      loop: "{{ gcp_cluster_zones.resources | map(attribute='name') | list }}"
+      register: gcp_cluster_vms
+
+    - name: "Set variable: cloud_cluster_vms"
+      ansible.builtin.set_fact:
+        cloud_cluster_vms: >-
+          {%- set result = [] -%}
+          {%- for vm in gcp_cluster_vms.results | map(attribute='resources') | flatten -%}
+          {%- set interfaces = vm.networkInterfaces | default([]) -%}
+          {%- set _ = result.append({'name': vm.name, 'id': vm.name, 'zone': vm.zone | basename,
+                'cluster': cluster_name if cluster_name in (vm.tags | default({})).get('items', []) else '',
+                'shard': (vm.labels | default({})).get('autobase-shard', ''),
+                'ips': interfaces | map(attribute='networkIP', default='') | list}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: Find the server in Azure
+  when: cloud_provider | lower == 'azure'
+  block:
+    - name: "Azure: Gather information about virtual machines"
+      azure.azcollection.azure_rm_virtualmachine_info:
+        resource_group: "{{ azure_resource_group | default('postgres-cluster-resource-group-' ~ server_location, true) }}"
+      register: azure_cluster_vms
+
+    - name: "Azure: Gather information about network interfaces"
+      azure.azcollection.azure_rm_networkinterface_info:
+        resource_group: "{{ azure_resource_group | default('postgres-cluster-resource-group-' ~ server_location, true) }}"
+      register: azure_vm_interfaces
+
+    - name: "Set variable: cloud_cluster_vms"
+      ansible.builtin.set_fact:
+        cloud_cluster_vms: >-
+          {%- set result = [] -%}
+          {%- for vm in azure_cluster_vms.vms -%}
+          {%- set tags = vm.tags | default({}, true) -%}
+          {%- set _ = result.append({'name': vm.name, 'id': vm.name, 'zone': '', 'cluster': tags.get('Cluster', ''),
+                'shard': tags.get('autobase-shard', ''),
+                'ips': azure_vm_interfaces.networkinterfaces
+                       | selectattr('name', 'in', vm.network_interface_names | default([], true))
+                       | map(attribute='ip_configurations') | flatten | map(attribute='private_ip_address') | list}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: Find the server in DigitalOcean
+  when: cloud_provider | lower in ['digitalocean', 'do']
+  block:
+    - name: "DigitalOcean: Gather information about Droplets"
+      community.digitalocean.digital_ocean_droplet_info:
+        oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"
+      register: digital_ocean_cluster_vms
+
+    - name: "Set variable: cloud_cluster_vms"
+      ansible.builtin.set_fact:
+        cloud_cluster_vms: >-
+          {%- set result = [] -%}
+          {%- for vm in digital_ocean_cluster_vms.data -%}
+          {%- set shard_tag = vm.tags | default([]) | select('match', '^autobase-shard:') | first | default('') -%}
+          {%- set _ = result.append({'name': vm.name, 'id': vm.id, 'zone': '',
+                'cluster': cluster_name if cluster_name in vm.tags | default([]) else '',
+                'shard': shard_tag | regex_replace('^autobase-shard:', ''),
+                'ips': vm.networks.v4 | map(attribute='ip_address') | list}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: Find the server in Hetzner Cloud
+  when: cloud_provider | lower == 'hetzner'
+  block:
+    - name: "Hetzner Cloud: Gather information about servers of the cluster"
+      hetzner.hcloud.server_info:
+        api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
+        label_selector: "Cluster={{ cluster_name }}"
+      register: hetzner_cluster_vms
+
+    - name: "Hetzner Cloud: Gather information about the server by name"
+      hetzner.hcloud.server_info:
+        api_token: "{{ lookup('ansible.builtin.env', 'HCLOUD_API_TOKEN') }}"
+        name: "{{ cloud_vm_name }}"
+      register: hetzner_named_vm
+
+    - name: "Set variable: cloud_cluster_vms"
+      ansible.builtin.set_fact:
+        cloud_cluster_vms: >-
+          {%- set result = [] -%}
+          {%- for vm in (hetzner_cluster_vms.hcloud_server_info + hetzner_named_vm.hcloud_server_info) | unique(attribute='id') -%}
+          {%- set _ = result.append({'name': vm.name, 'id': vm.id, 'zone': '', 'cluster': vm.labels.get('Cluster', ''),
+                'shard': vm.labels.get('autobase-shard', ''),
+                'ips': vm.private_networks_info | map(attribute='ip') | list + [vm.ipv4_address]}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: "Set variable: cloud_vm"
+  ansible.builtin.set_fact:
+    cloud_vm: "{{ vms_by_name if vms_by_name | length > 0 else vms_by_address }}"
+  vars:
+    vms_by_name: "{{ cloud_cluster_vms | selectattr('name', 'equalto', cloud_vm_name) | list }}"
+    vms_by_address: >-
+      {%- set result = [] -%}
+      {%- for vm in cloud_cluster_vms if vm.cluster == cluster_name -%}
+      {%- if vm.ips | intersect(cloud_vm_addresses | select | list) | length > 0 -%}
+      {%- set _ = result.append(vm) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ result }}
+
+# The cluster keeps at least one VM, so an empty list means wrong credentials or a wrong location.
+- name: Check that the cluster is visible at the cloud provider
+  ansible.builtin.assert:
+    that: cloud_cluster_vms | selectattr('cluster', 'equalto', cluster_name) | list | length > 0
+    fail_msg: >-
+      No VMs of cluster '{{ cluster_name }}' were found in '{{ server_location }}'.
+      Check the cloud credentials, cloud_provider and server_location.
+    quiet: true
+
+# The address of a deleted VM can be reused by another VM of the same cluster and shard, so the address alone is not enough.
+- name: Require the name of the VM to delete
+  ansible.builtin.assert:
+    that: cloud_vm_name is not match('^([0-9.]+|.*:.*)$')
+    fail_msg: >-
+      The VM name of node '{{ cloud_vm_name }}' is unknown. Nothing was changed.
+      {{ 'VM with an address of this node in cluster ' ~ cluster_name ~ ': ' ~ (cloud_vm | map(attribute='name') | join(', '))
+         ~ '. Make sure that it is the VM of the node being removed.' if cloud_vm | length > 0
+         else 'No VM of cluster ' ~ cluster_name ~ ' has an address of this node.' }}
+      Set the 'hostname' variable of this node in the inventory to the name of its cloud VM, even if the VM is already deleted.
+    quiet: true
+
+- name: Check that the VM to delete belongs to the node being removed
+  ansible.builtin.assert:
+    that:
+      - cloud_vm | length <= 1
+      - cloud_vm | length == 1 or not cloud_vm_reachable | bool
+      - cloud_vm | rejectattr('name', 'equalto', cloud_vm_name) | list | length == 0
+      - cloud_vm | rejectattr('cluster', 'equalto', cluster_name) | list | length == 0
+      - cloud_vm | length == 0 or cloud_vm[0].ips | intersect(cloud_vm_addresses | select) | length > 0
+      - cloud_vm | map(attribute='shard') | difference(['', cloud_vm_shard_tag]) | length == 0
+    fail_msg: >-
+      Cannot identify the VM of node '{{ cloud_vm_name }}' in cluster '{{ cluster_name }}'. Found: {{ cloud_vm }}.
+      The VM must have the name of the node, the tag of this cluster and an address of the node: {{ cloud_vm_addresses | select | unique | join(', ') }}.
+      {{ 'If present, the shard tag must be ' ~ cloud_vm_shard_tag ~ '.' if cloud_vm_shard_tag
+         else 'An unsharded VM must have no shard tag.' }}
+      Nothing was changed. Check the cloud credentials, and the VM name, tags and addresses at the cloud provider.
+    quiet: true
+
+# A wrong name looks the same as a deleted VM, so do not report a VM that still runs under another name as deleted.
+- name: Require the hostname variable and an IP address to accept that the VM is already deleted
+  ansible.builtin.assert:
+    that: cloud_vm | length > 0 or (cloud_vm_name_is_set | bool and cloud_vm_addresses | select('match', '^([0-9.]+|.*:.*)$') | list | length > 0)
+    fail_msg: >-
+      VM '{{ cloud_vm_name }}' was not found in cluster '{{ cluster_name }}', but it may have another name. Nothing was changed.
+      If the VM is already deleted, set the 'hostname' variable of this node in the inventory to the name of the VM
+      and 'ansible_host' to its IP address.
+    quiet: true
+
+- name: Show the VM to delete
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'VM ' ~ cloud_vm_name ~ ' will be deleted after the node leaves the cluster.' if cloud_vm | length > 0
+         else 'VM ' ~ cloud_vm_name ~ ' no longer exists.' }}
