@@ -24,6 +24,7 @@
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
   vars:
+    check_peer_adoption: true
     shard_identity_require_reachable: true # rewrites configuration on all shard members
 
 - name: vitabaks.autobase.add_node | Prepare and perform pre-checks

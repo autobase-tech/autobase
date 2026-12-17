@@ -5,6 +5,11 @@
   any_errors_fatal: true
   tags: always
   tasks:
+    - name: Reject logical migration that requires a TCP superuser connection in peer mode
+      ansible.builtin.fail:
+        msg: Logical migration uses TCP superuser authentication and cannot run with patroni_existing_primary_peer_auth.
+      when: patroni_existing_primary_peer_auth | default(false) | bool
+
     - name: Validate the PostgreSQL version
       ansible.builtin.import_role:
         name: vitabaks.autobase.pre_checks

@@ -1,0 +1,47 @@
+---
+- name: Require the pre-existing peer-authenticated bootstrap primary
+  ansible.builtin.assert:
+    that:
+      - patroni_superuser_username == 'postgres'
+      - patroni_superuser_password | length == 0
+      - patroni_use_unix_socket | bool
+      - patroni_cluster_bootstrap_method == 'initdb'
+      - hostvars[patroni_bootstrap_host].postgresql_exists | default(false) | bool
+      - not patroni_standby_cluster_enabled
+      - not patroni_postgresql_use_pg_rewind | default(false) | bool
+      - postgresql_unix_socket_dir is match('^/')
+      - shard_id is undefined
+      - not (pgdog_install | bool)
+      - not (pgbouncer_install | bool)
+      - not (postgres_exporter_install | bool)
+      - not (prometheus_exporters_install | bool)
+      - postgresql_wal_dir | length == 0
+      - postgresql_users | length == 0
+      - postgresql_databases | length == 0
+      - postgresql_schemas | length == 0
+      - postgresql_extensions | length == 0
+      - postgresql_privs | length == 0
+    fail_msg: >-
+      Peer adoption requires an existing postgres primary, an empty superuser password, Unix sockets,
+      initdb bootstrap, no standby cluster or rewind, no pooler, exporters, custom WAL directory or SQL provisioning.
+      See the peer authentication section of the collection README.
+
+# Skip TCP rules and simple names that cannot match the local postgres connection.
+# Stop at ambiguous selectors (groups, lists, files or regular expressions).
+- name: Preserve local peer authentication when rendering pg_hba.conf
+  ansible.builtin.assert:
+    that:
+      - peer_rule.type | default('') == 'local'
+      - peer_rule.database in ['all', 'postgres']
+      - peer_rule.user in ['all', patroni_superuser_username]
+      - peer_rule.address | default('') == ''
+      - peer_rule.method == 'peer'
+      - peer_rule.options | default('') == ''
+    fail_msg: The first rule that can match local postgres access to database postgres must use peer without options.
+  vars:
+    peer_rule: >-
+      {{ postgresql_pg_hba
+         | rejectattr('type', 'in', ['host', 'hostssl', 'hostnossl', 'hostgssenc', 'hostnogssenc'])
+         | rejectattr('user', 'match', '^(?!all$|postgres$)[a-zA-Z_][a-zA-Z_0-9$]*$')
+         | rejectattr('database', 'match', '^(?!all$|postgres$|sameuser$|samegroup$|samerole$)[a-zA-Z_][a-zA-Z_0-9$]*$')
+         | first | default({}) }}

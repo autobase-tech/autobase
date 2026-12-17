@@ -58,4 +58,5 @@
     _pgpass_pgdog_password: "{{ pgdog_admin_password | default('') if pgdog_install | default(false) | bool else '' }}"
     _pgpass_signature: "{{ [_pgpass_path, _pgpass_username, _pgpass_password, _pgpass_pgdog_password] | to_json | hash('sha256') }}"
   when:
+    - not (patroni_existing_primary_peer_auth | bool)
     - (hostvars[_pgpass_host]._postgresql_cli_passfile_signature | default('')) != _pgpass_signature
