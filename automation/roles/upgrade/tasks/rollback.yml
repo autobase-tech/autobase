@@ -241,3 +241,8 @@
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
+
+- name: Clean up temporary SSH keys used for upgrade replication
+  ansible.builtin.include_tasks: ssh-keys-cleanup.yml
+  vars:
+    ssh_key_user: postgres

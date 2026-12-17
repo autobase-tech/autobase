@@ -1,0 +1,36 @@
+---
+# Restore the pre-upgrade authorized_keys state after rsync is no longer needed.
+# Permanent SSH key-based authentication is intentionally left untouched.
+
+- name: Clean up temporary PostgreSQL upgrade SSH keys
+  when: not (enable_ssh_key_based_authentication | default(false) | bool)
+  block:
+    - name: Check for the pre-upgrade authorized_keys backup
+      ansible.builtin.stat:
+        path: "~{{ ssh_key_user }}/.ssh/authorized_keys.pg_upgrade.bak"
+      register: pg_upgrade_authorized_keys_backup_stat
+
+    - name: Restore authorized_keys from before the upgrade
+      ansible.builtin.copy:
+        src: "~{{ ssh_key_user }}/.ssh/authorized_keys.pg_upgrade.bak"
+        dest: "~{{ ssh_key_user }}/.ssh/authorized_keys"
+        remote_src: true
+        force: true
+        mode: "0600"
+      when: pg_upgrade_authorized_keys_backup_stat.stat.exists
+
+    - name: Remove the temporary authorized_keys backup
+      ansible.builtin.file:
+        path: "~{{ ssh_key_user }}/.ssh/authorized_keys.pg_upgrade.bak"
+        state: absent
+      when: pg_upgrade_authorized_keys_backup_stat.stat.exists
+
+    - name: Remove fetched public SSH keys from the Ansible controller
+      run_once: true
+      become: false
+      ansible.builtin.file:
+        path: "{{ files_dir | default(playbook_dir ~ '/files') }}/{{ item }}-id_rsa.pub"
+        state: absent
+      loop: "{{ groups.get(source_group | default('postgres_cluster', true), []) }}"
+      delegate_to: localhost
+      changed_when: false
