@@ -423,14 +423,10 @@
           items: "{{ existing_vm.tags['items'] if item.name in zones_existing else [cluster_name] }}"
         status: "{{ gcp_instance_status | default('RUNNING') }}"
         state: present
-        # Existing VMs of this cluster receive changes of 'cloud_provider_tags'; labels set by others are kept,
-        # and the shard identity is only verified, never rewritten. Other existing VMs keep their labels.
+        # Existing VMs keep their labels here; "GCP: Ensure labels of the cluster's VMs and disks" updates them.
         labels: >-
           {{
-            (existing_vm.labels | default({}) | combine(gcp_labels)
-              if (existing_vm.labels | default({})).get('cluster') == cluster_name | lower
-              else existing_vm.labels | default({}))
-            if item.name in zones_existing
+            existing_vm.labels | default({}) if item.name in zones_existing
             else gcp_labels | combine(cloud_shard_identities.get(item.name, {}))
           }}
       loop: "{{ server_zone_placement }}"
@@ -473,16 +469,6 @@
             disk_size_gb: "{{ volume_size | int }}"
             disk_type: "{{ volume_type | default('pd-ssd', true) }}"
 
-    - name: "Set variable: gcp_cluster_vm_names"
-      ansible.builtin.set_fact:
-        gcp_cluster_vm_names: >-
-          {{
-            server_result.results | selectattr('labels', 'defined')
-            | selectattr('labels.cluster', 'defined')
-            | selectattr('labels.cluster', 'equalto', cluster_name | lower)
-            | map(attribute='name') | list
-          }}
-
     # Required to allow data disk size to be changed after deployment.
     - name: "GCP: Ensure data disk size"
       google.cloud.gcp_compute_disk:
@@ -492,33 +478,44 @@
         zone: "{{ item.zone }}"
         name: "{{ item.name }}-storage"
         size_gb: "{{ volume_size | int }}"
-        labels: "{{ gcp_labels if item.name in gcp_cluster_vm_names else omit }}"
         state: present
       loop: "{{ server_zone_placement }}"
       loop_control:
         label: "{{ item.name }}-storage ({{ item.zone }})"
       when: not use_local_disk | bool
 
-    # Disks created through initialize_params are not labeled; label the system disks of this cluster's VMs.
-    # The current size is passed so that the module does not resize the disk.
-    - name: "GCP: Ensure system disk labels"
-      google.cloud.gcp_compute_disk:
+    # The google.cloud modules never add a new label key to an existing resource and never label the disks created
+    # through initialize_params. Add and update the labels of this cluster's VMs (those with its 'cluster' label)
+    # and of their system and data disks. Labels set by others are kept; the shard identity is never rewritten.
+    # This runs after the disk resize: when gcp_compute_disk resizes a disk, it also calls setLabels without labels.
+    - name: "Set variable: gcp_label_resources"
+      ansible.builtin.set_fact:
+        gcp_label_resources: >-
+          {%- set resources = [] -%}
+          {%- for vm in server_result.results | selectattr('labels', 'defined') -%}
+          {%-   if vm.labels.get('cluster') == cluster_name | lower -%}
+          {%-     set _ = resources.append({'type': 'instance', 'name': vm.name, 'zone': vm.zone | basename}) -%}
+          {%-     for disk in vm.disks | default([]) -%}
+          {%-       if disk.source is defined and (disk.boot | default(false) or disk.source | basename == vm.name ~ '-storage') -%}
+          {%-         set _ = resources.append({'type': 'disk', 'name': disk.source | basename, 'zone': vm.zone | basename}) -%}
+          {%-       endif -%}
+          {%-     endfor -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {{ resources }}
+
+    - name: "GCP: Ensure labels of the cluster's VMs and disks"
+      vitabaks.autobase.gcp_labels:
         auth_kind: "serviceaccount"
         service_account_contents: "{{ gcp_service_account_contents }}"
-        project: "{{ gcp_project | default('') }}"
-        zone: "{{ item.zone | basename }}"
-        name: "{{ system_disk.source | basename }}"
-        size_gb: "{{ system_disk.diskSizeGb | int }}"
+        project: "{{ gcp_project }}"
+        resource_type: "{{ item.type }}"
+        zone: "{{ item.zone }}"
+        name: "{{ item.name }}"
         labels: "{{ gcp_labels }}"
-        state: present
-      loop: "{{ server_result.results | selectattr('name', 'defined') | selectattr('name', 'in', gcp_cluster_vm_names) | list }}"
+      loop: "{{ gcp_label_resources }}"
       loop_control:
-        label: "{{ item.name }}-system"
-      vars:
-        system_disk: "{{ item.disks | default([]) | selectattr('boot', 'defined') | selectattr('boot') | first | default({}) }}"
-      when:
-        - system_disk.source is defined
-        - system_disk.diskSizeGb is defined
+        label: "{{ item.type }} {{ item.name }}"
 
     # Load Balancer
     # PgDog private endpoints use a regional internal passthrough Network Load Balancer.

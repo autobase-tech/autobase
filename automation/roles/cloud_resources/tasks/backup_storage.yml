@@ -1,6 +1,12 @@
 ---
 - name: Manage GCP backup storage
   when: cloud_backup_provider | default(cloud_provider) | lower == 'gcp'
+  vars:
+    gcp_bucket_labels: >-
+      {{
+        dict(cloud_backup_provider_tags.keys() | map('lower') | zip(cloud_backup_provider_tags.values() | map('lower')))
+        | combine({'cluster': cluster_name | lower})
+      }}
   block:
     - name: Lookup the GCP_SERVICE_ACCOUNT_CONTENTS environmental variable
       ansible.builtin.set_fact:
@@ -48,14 +54,25 @@
         storage_class: "{{ gcp_bucket_storage_class }}"
         predefined_default_object_acl: "{{ gcp_bucket_default_object_acl }}"
         state: present
-        labels: >-
-          {{
-            dict(cloud_backup_provider_tags.keys() | map('lower') | zip(cloud_backup_provider_tags.values() | map('lower')))
-            | combine({'cluster': cluster_name | lower})
-          }}
+        labels: "{{ gcp_bucket_labels }}"
+      register: gcp_bucket_result
       when:
         - state == 'present'
         - gcp_bucket_create | bool
+
+    # gcp_storage_bucket never adds a new label key to an existing bucket.
+    # Add and update the labels of this cluster's bucket (the one with its 'cluster' label); other labels are kept.
+    - name: "GCP: Ensure labels of bucket '{{ gcp_bucket_name | default('') }}'"
+      vitabaks.autobase.gcp_labels:
+        auth_kind: "serviceaccount"
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        resource_type: bucket
+        name: "{{ gcp_bucket_name }}"
+        labels: "{{ gcp_bucket_labels }}"
+      when:
+        - state == 'present'
+        - gcp_bucket_create | bool
+        - (gcp_bucket_result.labels | default({})).get('cluster') == cluster_name | lower
 
     - name: "GCP: Delete bucket '{{ gcp_bucket_name | default('') }}'"
       google.cloud.gcp_storage_bucket:
