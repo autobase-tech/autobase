@@ -391,7 +391,9 @@
         append_tags: true
       loop: "{{ server_result.results | selectattr('ansible_facts.azure_vm', 'defined') | list }}"
       loop_control:
-        label: "{{ item.ansible_facts.azure_vm.storage_profile.os_disk.name }}"
+        label: "{{ item.ansible_facts.azure_vm.storage_profile.os_disk.name | default('os-disk') }}"
+      # In check mode, a VM that does not exist yet has no OS disk.
+      when: item.ansible_facts.azure_vm.storage_profile.os_disk.name is defined
 
     # Each endpoint has its own pool; PgDog uses one endpoint and a TCP health probe.
     - name: "Set variable: azure_lb_roles, azure_load_balancer_endpoints, azure_existing_lbs"

@@ -466,9 +466,9 @@ Autobase's `Name` (EC2 instances) and `Cluster` values take precedence over conf
 
 To apply a change of `cloud_provider_tags` to an existing cluster, run `cloud_resources.yml` again with `state: present` and the same cluster variables:
 
-- Servers and their disks are retagged only if they already belong to the cluster: EC2 instances and EBS volumes with the `Cluster` tag, Azure VMs (the role fails on an existing VM of another cluster) with their OS and data disks, GCP VMs with the `cluster` label with their system and data disks, the GCS backup bucket with the `cluster` label, Hetzner servers with the `Cluster` label, and Droplets with the cluster tag. Resources that do not belong to the cluster are never tagged.
+- Servers and their disks are retagged only if they already belong to the cluster: EC2 instances and EBS volumes with the `Cluster` tag, Azure VMs (the role fails on an existing VM of another cluster) with their OS and data disks, GCP VMs with the `cluster` label with their system and data disks, the GCS backup bucket with the `cluster` label, Hetzner servers with the `Cluster` label, and Droplets with the cluster tag. Servers and disks that do not belong to the cluster are never tagged.
 - On these resources, keys are added and values updated; a key removed from `cloud_provider_tags` stays. On DigitalOcean, a changed value adds a new `key:value` tag and the previous one stays.
-- On GCP, labels set by others are removed from the GCS bucket when a label value changes and from a data disk when it is resized; Autobase's labels are applied again in the same run.
+- When a label value of the GCS backup bucket changes, `gcp_storage_bucket` replaces the bucket labels as a whole: keys removed from the tags and labels set by others are removed.
 - The shard identity tag (`autobase-shard`) is written only when a server is created; on existing servers it is only verified.
 - Other resources managed by create-or-update tasks, such as networks, firewalls, NICs, volumes and load balancers, are updated by their modules: AWS and Azure add and update tags, Hetzner replaces the labels as a whole.
 - AWS Spot instances are named and tagged after the Spot request creates them. Their EBS volumes and ENIs are not tagged.

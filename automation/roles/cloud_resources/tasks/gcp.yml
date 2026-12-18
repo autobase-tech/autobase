@@ -469,25 +469,9 @@
             disk_size_gb: "{{ volume_size | int }}"
             disk_type: "{{ volume_type | default('pd-ssd', true) }}"
 
-    # Required to allow data disk size to be changed after deployment.
-    - name: "GCP: Ensure data disk size"
-      google.cloud.gcp_compute_disk:
-        auth_kind: "serviceaccount"
-        service_account_contents: "{{ gcp_service_account_contents }}"
-        project: "{{ gcp_project | default('') }}"
-        zone: "{{ item.zone }}"
-        name: "{{ item.name }}-storage"
-        size_gb: "{{ volume_size | int }}"
-        state: present
-      loop: "{{ server_zone_placement }}"
-      loop_control:
-        label: "{{ item.name }}-storage ({{ item.zone }})"
-      when: not use_local_disk | bool
-
     # The google.cloud modules never add a new label key to an existing resource and never label the disks created
     # through initialize_params. Add and update the labels of this cluster's VMs (those with its 'cluster' label)
     # and of their system and data disks. Labels set by others are kept; the shard identity is never rewritten.
-    # This runs after the disk resize: when gcp_compute_disk resizes a disk, it also calls setLabels without labels.
     - name: "Set variable: gcp_label_resources"
       ansible.builtin.set_fact:
         gcp_label_resources: >-
@@ -516,6 +500,31 @@
       loop: "{{ gcp_label_resources }}"
       loop_control:
         label: "{{ item.type }} {{ item.name }}"
+      register: gcp_labels_result
+
+    # Required to allow data disk size to be changed after deployment.
+    # gcp_compute_disk sends setLabels with its 'labels' before the resize whenever they differ from the disk labels,
+    # and waits for neither request: pass the labels set above, so that a resize leaves them unchanged.
+    - name: "GCP: Ensure data disk size"
+      google.cloud.gcp_compute_disk:
+        auth_kind: "serviceaccount"
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project | default('') }}"
+        zone: "{{ item.zone }}"
+        name: "{{ item.name }}-storage"
+        size_gb: "{{ volume_size | int }}"
+        labels: >-
+          {{
+            gcp_labels_result.results | default([])
+            | selectattr('item.type', 'equalto', 'disk')
+            | selectattr('item.name', 'equalto', item.name ~ '-storage')
+            | map(attribute='labels') | first | default(omit)
+          }}
+        state: present
+      loop: "{{ server_zone_placement }}"
+      loop_control:
+        label: "{{ item.name }}-storage ({{ item.zone }})"
+      when: not use_local_disk | bool
 
     # Load Balancer
     # PgDog private endpoints use a regional internal passthrough Network Load Balancer.
