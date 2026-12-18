@@ -490,22 +490,31 @@ cloud_backup_provider_tags: # Optional; inherits cloud_provider_tags when omitte
   Purpose: backup
 ```
 
-Custom tags are applied when servers are created. Existing servers retain their tags when `cloud_provider_tags` changes.
-Other resources managed by create-or-update tasks, such as networks, firewalls, NICs and load balancers, may have their tags reconciled on later runs.
-AWS Spot instances are an exception: the Spot request creates the EC2 instance, so the instance can only be named and tagged afterward with the modules currently used by this role.
+Autobase applies these tags when it creates resources and adds its own `Cluster` tag (the `cluster` label on GCP, the cluster name as a tag on DigitalOcean).
+Autobase's `Name` (EC2 instances) and `Cluster` values take precedence over conflicting custom values.
 
-Autobase's `Name` (EC2 instances) and `Cluster` (`cluster` for GCP) values take precedence over conflicting custom values.
-For GCP, Autobase converts label keys and values to lowercase before applying them to VM instances and backup buckets.
-GCP requires label keys and values to use lowercase letters, numbers, underscores or hyphens. Keys must start with a lowercase letter.
-The DigitalOcean cluster tag and GCP network tags remain unchanged because firewalls and load balancers use them to select servers.
-Use strings for all keys and values (quote numeric values), and follow the selected provider's naming and count limits.
-When backup storage uses a different provider, inherited tags must also satisfy that provider's restrictions.
+To apply a change of `cloud_provider_tags` to an existing cluster, run `cloud_resources.yml` again with `state: present` and the same cluster variables:
+
+- Servers and their disks are retagged only if they already belong to the cluster: EC2 instances and EBS volumes with the `Cluster` tag, Azure VMs (the role fails on an existing VM of another cluster) with their OS and data disks, GCP VMs with the `cluster` label with their system and data disks, the GCS backup bucket with the `cluster` label, Hetzner servers with the `Cluster` label, and Droplets with the cluster tag. Servers and disks that do not belong to the cluster are never tagged.
+- On these resources, keys are added and values updated; a key removed from `cloud_provider_tags` stays. On DigitalOcean, a changed value adds a new `key:value` tag and the previous one stays.
+- When a label value of the GCS backup bucket changes, `gcp_storage_bucket` replaces the bucket labels as a whole: keys removed from the tags and labels set by others are removed.
+- The shard identity tag (`autobase-shard`) is written only when a server is created; on existing servers it is only verified.
+- Other resources managed by create-or-update tasks, such as networks, firewalls, NICs, volumes and load balancers, are updated by their modules: AWS and Azure add and update tags, Hetzner replaces the labels as a whole.
+- AWS Spot instances are named and tagged after the Spot request creates them. Their EBS volumes and ENIs are not tagged.
+
+Tag rules:
+
+- Use strings for all keys and values (quote numeric values), and follow the selected provider's naming and count limits.
+- GCP requires label keys and values to use lowercase letters, numbers, underscores or hyphens, and keys to start with a lowercase letter. Autobase converts keys and values to lowercase before applying them as GCP labels.
+- DigitalOcean tags are `key:value` strings, so custom keys cannot contain `:`.
+- The DigitalOcean cluster tag and GCP network tags remain unchanged because firewalls and load balancers use them to select servers.
+- When backup storage uses a different provider, inherited tags must also satisfy that provider's restrictions.
 
 | Provider | Resources tagged by this role | Exceptions |
 |----------|-------------------------------|------------|
 | AWS | SSH keys created by the role, security groups, EC2 instances, Spot requests, EBS volumes created with regular EC2 instances, NLB, NLB target groups, S3 buckets | ENIs are not tagged. EBS volumes attached to Spot instances may remain untagged. Existing VPCs/subnets and service-managed load balancer child resources are not modified. |
-| GCP | VM instances and GCS buckets | System and data disks are not labeled. The Ansible modules used for global static load balancer IP addresses, forwarding rules, backend services, health checks, proxies, unmanaged instance groups and VPC firewall rules do not expose labels. Existing networks/subnets are not modified. |
-| Azure | Resource groups, VNets created by the role, public IPs, security groups, NICs, VMs, load balancers and backup storage accounts | OS and data managed disks are not tagged. Subnets, load balancer child configurations and Blob containers do not support resource tags. Tags on a resource group are not inherited automatically. |
+| GCP | VM instances, system and data disks, GCS buckets | The Ansible modules used for global static load balancer IP addresses, forwarding rules, backend services, health checks, proxies, unmanaged instance groups and VPC firewall rules do not expose labels. Existing networks/subnets are not modified. |
+| Azure | Resource groups, VNets created by the role, public IPs, security groups, NICs, VMs, OS and data managed disks, load balancers and backup storage accounts | Subnets, load balancer child configurations and Blob containers do not support resource tags. Tags on a resource group are not inherited automatically. |
 | DigitalOcean | Droplets | Data volumes cannot be tagged through the collection module. VPCs, SSH keys, firewalls, load balancers and Spaces buckets do not support resource tagging. Root disks and public IPs belong to the Droplet. |
 | Hetzner Cloud | SSH keys created by the role, networks created by the role, firewalls, servers, volumes and load balancers | Primary IPs are not labeled. Subnetworks and load balancer services/targets are child configurations without labels. Root disks belong to the server. Object Storage bucket tagging is unsupported. |
 

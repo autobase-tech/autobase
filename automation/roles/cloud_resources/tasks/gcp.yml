@@ -354,6 +354,14 @@
       when: cloud_load_balancer | bool
 
     # Server and volume
+    - name: "Set variable: gcp_labels"
+      ansible.builtin.set_fact:
+        gcp_labels: >-
+          {{
+            dict(cloud_provider_tags.keys() | map('lower') | zip(cloud_provider_tags.values() | map('lower')))
+            | combine({'cluster': cluster_name | lower})
+          }}
+
     - name: "GCP: Create or modify VM instance"
       google.cloud.gcp_compute_instance:
         auth_kind: "serviceaccount"
@@ -377,11 +385,11 @@
           items: "{{ existing_vm.tags['items'] if item.name in zones_existing else [cluster_name] }}"
         status: "{{ gcp_instance_status | default('RUNNING') }}"
         state: present
+        # Existing VMs keep their labels here; "GCP: Ensure labels of the cluster's VMs and disks" updates them.
         labels: >-
           {{
             existing_vm.labels | default({}) if item.name in zones_existing
-            else dict(cloud_provider_tags.keys() | map('lower') | zip(cloud_provider_tags.values() | map('lower')))
-            | combine({'cluster': cluster_name | lower}, cloud_shard_identities.get(item.name, {}))
+            else gcp_labels | combine(cloud_shard_identities.get(item.name, {}))
           }}
       loop: "{{ server_zone_placement }}"
       loop_control:
@@ -423,7 +431,42 @@
             disk_size_gb: "{{ volume_size | int }}"
             disk_type: "{{ volume_type | default('pd-ssd', true) }}"
 
+    # The google.cloud modules never add a new label key to an existing resource and never label the disks created
+    # through initialize_params. Add and update the labels of this cluster's VMs (those with its 'cluster' label)
+    # and of their system and data disks. Labels set by others are kept; the shard identity is never rewritten.
+    - name: "Set variable: gcp_label_resources"
+      ansible.builtin.set_fact:
+        gcp_label_resources: >-
+          {%- set resources = [] -%}
+          {%- for vm in server_result.results | selectattr('labels', 'defined') -%}
+          {%-   if vm.labels.get('cluster') == cluster_name | lower -%}
+          {%-     set _ = resources.append({'type': 'instance', 'name': vm.name, 'zone': vm.zone | basename}) -%}
+          {%-     for disk in vm.disks | default([]) -%}
+          {%-       if disk.source is defined and (disk.boot | default(false) or disk.source | basename == vm.name ~ '-storage') -%}
+          {%-         set _ = resources.append({'type': 'disk', 'name': disk.source | basename, 'zone': vm.zone | basename}) -%}
+          {%-       endif -%}
+          {%-     endfor -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {{ resources }}
+
+    - name: "GCP: Ensure labels of the cluster's VMs and disks"
+      vitabaks.autobase.gcp_labels:
+        auth_kind: "serviceaccount"
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        project: "{{ gcp_project }}"
+        resource_type: "{{ item.type }}"
+        zone: "{{ item.zone }}"
+        name: "{{ item.name }}"
+        labels: "{{ gcp_labels }}"
+      loop: "{{ gcp_label_resources }}"
+      loop_control:
+        label: "{{ item.type }} {{ item.name }}"
+      register: gcp_labels_result
+
     # Required to allow data disk size to be changed after deployment.
+    # gcp_compute_disk sends setLabels with its 'labels' before the resize whenever they differ from the disk labels,
+    # and waits for neither request: pass the labels set above, so that a resize leaves them unchanged.
     - name: "GCP: Ensure data disk size"
       google.cloud.gcp_compute_disk:
         auth_kind: "serviceaccount"
@@ -432,6 +475,13 @@
         zone: "{{ item.zone }}"
         name: "{{ item.name }}-storage"
         size_gb: "{{ volume_size | int }}"
+        labels: >-
+          {{
+            gcp_labels_result.results | default([])
+            | selectattr('item.type', 'equalto', 'disk')
+            | selectattr('item.name', 'equalto', item.name ~ '-storage')
+            | map(attribute='labels') | first | default(omit)
+          }}
         state: present
       loop: "{{ server_zone_placement }}"
       loop_control:

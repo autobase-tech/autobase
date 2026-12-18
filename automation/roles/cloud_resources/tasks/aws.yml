@@ -558,6 +558,43 @@
               | list
             }}
 
+    # Apply changes of 'cloud_provider_tags' to existing EC2 instances and their EBS volumes.
+    # Only resources that already carry this cluster's 'Cluster' tag are updated: new resources are
+    # tagged atomically by RunInstances, and untagged resources are never claimed (see #1699).
+    # Only changed tags are sent; tags are never removed (no ec2:DeleteTags).
+    - block:
+        - name: "AWS: Gather EBS volumes of the cluster's EC2 instances"
+          amazon.aws.ec2_vol_info:
+            access_key: "{{ aws_credentials.access_key | default(omit) }}"
+            secret_key: "{{ aws_credentials.secret_key | default(omit) }}"
+            session_token: "{{ aws_credentials.session_token | default(omit) }}"
+            region: "{{ server_location }}"
+            filters:
+              attachment.instance-id: "{{ aws_retag_instance_ids }}"
+              "tag:Cluster": "{{ cluster_name }}"
+          register: aws_retag_volumes_info
+
+        - name: "AWS: Update tags of existing EC2 instances and EBS volumes"
+          amazon.aws.ec2_tag:
+            access_key: "{{ aws_credentials.access_key | default(omit) }}"
+            secret_key: "{{ aws_credentials.secret_key | default(omit) }}"
+            session_token: "{{ aws_credentials.session_token | default(omit) }}"
+            region: "{{ server_location }}"
+            resource: "{{ item }}"
+            state: present
+            tags: "{{ cloud_provider_tags | dict2items | rejectattr('key', 'equalto', 'Name') | items2dict | combine({'Cluster': cluster_name}) }}"
+            purge_tags: false
+          loop: "{{ aws_retag_instance_ids + (aws_retag_volumes_info.volumes | map(attribute='id') | list) }}"
+      vars:
+        aws_retag_instance_ids: >-
+          {{
+            server_result.results | map(attribute='instances') | flatten
+            | selectattr('tags.Cluster', 'defined')
+            | selectattr('tags.Cluster', 'equalto', cluster_name)
+            | map(attribute='instance_id') | unique | list
+          }}
+      when: aws_retag_instance_ids | length > 0
+
     # Required to allow data volume parameters to be changed after deployment.
     - name: "AWS: Ensure EBS data volume parameters"
       amazon.aws.ec2_vol:
