@@ -498,6 +498,21 @@
         shard_identity: "{{ cloud_shard_identities.get(cloud_server_names[idx], {}).get('autobase-shard') }}"
         shard_tags: "{{ ['autobase-shard:' ~ shard_identity] if shard_identity else [] }}"
 
+    # The Droplet module applies tags only when it creates a Droplet. Add changes of 'cloud_provider_tags'
+    # to existing Droplets of this cluster (those with the cluster tag). Tags are only added, never removed.
+    - name: "DigitalOcean: Apply tags to existing Droplets"
+      community.digitalocean.digital_ocean_tag:
+        oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"
+        name: "{{ item.1 }}"
+        resource_id: "{{ item.0.data.droplet.id }}"
+        state: present
+      loop: "{{ droplet_result.results | selectattr('data', 'defined') | list | product(digital_ocean_resource_tags) | list }}"
+      loop_control:
+        label: "{{ item.0.data.droplet.name }}: {{ item.1 }}"
+      when:
+        - cluster_name in item.0.data.droplet.tags | default([])
+        - item.1 not in item.0.data.droplet.tags | default([])
+
     - name: "DigitalOcean: Create or modify Block Storage"
       community.digitalocean.digital_ocean_block_storage:
         oauth_token: "{{ lookup('ansible.builtin.env', 'DO_API_TOKEN') }}"

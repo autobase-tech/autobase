@@ -344,11 +344,13 @@
         data_disks: "{{ omit if item.name in zones_existing else ([] if use_local_disk | bool else [data_disk]) }}"
         network_interface_names:
           - "{{ item.name }}-network-interface"
+        # Existing VMs (validated above to belong to this cluster) receive changes of 'cloud_provider_tags';
+        # their shard identity is only verified, never rewritten.
         tags: >-
           {{
             cloud_provider_tags | combine({'Cluster': cluster_name}, cloud_shard_identities.get(item.name, {}))
             if item.name not in zones_existing
-            else omit
+            else cloud_provider_tags | combine({'Cluster': cluster_name})
           }}
         append_tags: true
       loop: "{{ server_zone_placement }}"
@@ -369,6 +371,8 @@
         location: "{{ azure_region }}"
         disk_size_gb: "{{ volume_size | int }}"
         state: present
+        tags: "{{ cloud_provider_tags | combine({'Cluster': cluster_name}) }}"
+        append_tags: true
       loop: "{{ server_result.results | selectattr('ansible_facts.azure_vm', 'defined') | list }}"
       loop_control:
         label: "{{ item.ansible_facts.azure_vm.storage_profile.data_disks[0].name | default('data-disk') }}"
@@ -377,6 +381,19 @@
         - item.ansible_facts.azure_vm.storage_profile.data_disks is defined
         - item.ansible_facts.azure_vm.storage_profile.data_disks | length > 0
         - item.ansible_facts.azure_vm.storage_profile.data_disks[0].managed_disk is defined
+
+    - name: "Azure: Ensure OS disk tags"
+      azure.azcollection.azure_rm_manageddisk:
+        resource_group: "{{ azure_resource_group_name }}"
+        name: "{{ item.ansible_facts.azure_vm.storage_profile.os_disk.name }}"
+        state: present
+        tags: "{{ cloud_provider_tags | combine({'Cluster': cluster_name}) }}"
+        append_tags: true
+      loop: "{{ server_result.results | selectattr('ansible_facts.azure_vm', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.ansible_facts.azure_vm.storage_profile.os_disk.name | default('os-disk') }}"
+      # In check mode, a VM that does not exist yet has no OS disk.
+      when: item.ansible_facts.azure_vm.storage_profile.os_disk.name is defined
 
     # Each endpoint has its own pool; PgDog uses one endpoint and a TCP health probe.
     - name: "Set variable: azure_lb_roles, azure_load_balancer_endpoints, azure_existing_lbs"

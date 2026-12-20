@@ -415,8 +415,15 @@
       when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # finish (info)
+    # The role's tasks are run_once, so 'when' is evaluated only on the first host of the play,
+    # which may be a replica: check that the cluster has a leader on any host of the play.
     - role: vitabaks.autobase.deploy_finish
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: >-
+        ansible_play_hosts
+        | map('extract', hostvars)
+        | selectattr('current_patroni_leader_result.status', 'defined')
+        | selectattr('current_patroni_leader_result.status', 'equalto', 200)
+        | list | length > 0
 
     - role: vitabaks.autobase.secrets
       when:
