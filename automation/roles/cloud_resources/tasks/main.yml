@@ -1,12 +1,13 @@
 ---
 - name: Check Patroni health check compatibility before provisioning cloud resources
-  ansible.builtin.assert:
-    that: patroni_restapi_verify_client != 'required' or pgdog_install | bool
-    fail_msg: Cloud load balancers cannot present Patroni client certificates. Disable cloud_load_balancer or use PgDog TCP checks.
+  ansible.builtin.fail:
+    msg: Cloud load balancers cannot present Patroni client certificates. Disable cloud_load_balancer or use PgDog TCP checks.
   when:
     - state == 'present'
     - cloud_provider | length > 0
     - cloud_load_balancer | bool
+    - patroni_restapi_verify_client == 'required'
+    - not pgdog_install | bool
 
 - name: Validate the PostgreSQL version before provisioning
   ansible.builtin.import_role:
