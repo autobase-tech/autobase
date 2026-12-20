@@ -19,6 +19,16 @@
     fail_msg: "The built-in HAProxy health checks do not support required Patroni REST client certificates."
   when: patroni_restapi_verify_client == "required"
 
+- name: Patroni | reject cloud load balancers when REST client certificates are mandatory
+  ansible.builtin.assert:
+    that: not cloud_load_balancer | default(true) | bool or pgdog_install | bool
+    fail_msg: >-
+      Cloud load balancers cannot present Patroni client certificates.
+      Disable cloud_load_balancer or use PgDog TCP checks.
+  when:
+    - patroni_restapi_verify_client == "required"
+    - cloud_provider | default('') | length > 0
+
 - name: Patroni | explain the Netdata client certificate requirement
   ansible.builtin.debug:
     msg: >-

@@ -71,6 +71,12 @@ clientAuth pair on every node and probe host. Set both absolute paths in
 The operator rotates external files. The postgres user must be able to read
 them. REST username and password checks still apply.
 
+To disable verification on a running cluster, set `none` and run
+`config_pgcluster.yml`. With a separate client identity, or a server
+certificate without clientAuth, keep both client paths set during that run
+and remove them afterwards. To disable TLS as well, first apply `none`, then
+disable TLS in a second run.
+
 With `required`, disable the built-in HAProxy health checks. Set
 `cloud_load_balancer: false` unless using PgDog TCP checks. External
 consumers including Prometheus scraping `/metrics` need a client certificate
