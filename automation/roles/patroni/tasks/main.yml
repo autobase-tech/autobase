@@ -300,6 +300,21 @@
         mode: "0640"
       no_log: true
 
+    - name: Use the replica's client identity in the copied Patroni configuration
+      ansible.builtin.replace:
+        path: /etc/patroni/patroni.yml
+        # Only edit ctl. The REST server and DCS have their own certificate paths.
+        after: '(?m:^ctl:$)'
+        before: '(?m:^\S|\Z)'
+        regexp: '^  {{ item.key }}:.*$'
+        replace: '  {{ item.key }}: {{ item.value | to_json(ensure_ascii=false) }}'
+      loop:
+        - { key: cacert, value: "{{ patroni_restapi_cafile }}" }
+        - { key: certfile, value: "{{ patroni_restapi_client_certfile }}" }
+        - { key: keyfile, value: "{{ patroni_restapi_client_keyfile }}" }
+      when: patroni_restapi_verify_client != 'none'
+      no_log: true # The diff includes the full configuration.
+
     - name: Prepare patroni.yml conf file (replace "name","listen","connect_address")
       ansible.builtin.lineinfile:
         path: /etc/patroni/patroni.yml
