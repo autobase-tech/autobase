@@ -70,6 +70,34 @@
         - not (tls_cert_generate | bool) or patroni_restapi_client_certfile != patroni_restapi_certfile
       tags: always
 
+    # GET /leader succeeds without a certificate in optional mode, but PATCH /config
+    # still requires one until Patroni applies the reload. Read the old identity before
+    # overwriting patroni.yml, unless the operator supplied one for this run.
+    - name: "[Prepare] Read the installed Patroni configuration before disabling client verification"
+      ansible.builtin.slurp:
+        src: "{{ patroni_config_file | default('/etc/patroni/patroni.yml') }}"
+      register: installed_patroni_config
+      no_log: true
+      failed_when: false # A host without a local configuration can still be probed.
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - patroni_restapi_protocol == 'https'
+        - patroni_restapi_verify_client == 'none'
+        - patroni_restapi_client_certfile | length == 0
+      tags: always
+
+    - name: "[Prepare] Keep the installed Patroni client identity during the reload"
+      ansible.builtin.set_fact:
+        patroni_restapi_client_certfile: "{{ installed_config.ctl.certfile | default(patroni_restapi_certfile, true) }}"
+        patroni_restapi_client_keyfile: "{{ installed_config.ctl.keyfile | default(patroni_restapi_keyfile, true) }}"
+      vars:
+        installed_config: "{{ installed_patroni_config.content | b64decode | from_yaml }}"
+      when:
+        - installed_patroni_config.content is defined
+        - installed_config.restapi.verify_client | default('none') in ['optional', 'required']
+      no_log: true
+      tags: always
+
     # When enabling TLS on an existing non-TLS cluster, the desired protocol is HTTPS,
     # while the running Patroni API still uses HTTP until its configuration is reloaded.
     # Probe the desired protocol first; the leader check falls back to the current one.
@@ -94,42 +122,6 @@
       when: inventory_hostname in groups['postgres_cluster']
       tags: always
 
-    # When client verification is being disabled, the running Patroni API still requires a client certificate.
-    # Try the server certificate as the client identity, unless a client identity is configured.
-    - name: "[Prepare] Probe Patroni REST API with the server certificate as the client identity"
-      ansible.builtin.uri:
-        url: >-
-          {{ patroni_restapi_protocol | default('https') }}://{{ patroni_restapi_connect_addr
-            | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port
-            | default('8008') }}/leader
-        status_code: [200, 503]
-        validate_certs: false
-        ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
-        client_cert: "{{ patroni_restapi_certfile | default(omit, true) }}"
-        client_key: "{{ patroni_restapi_keyfile | default(omit, true) }}"
-      register: patroni_restapi_client_probe
-      changed_when: false
-      failed_when: false
-      check_mode: false
-      environment:
-        no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
-      when:
-        - inventory_hostname in groups['postgres_cluster']
-        - patroni_restapi_protocol | default('https') == 'https'
-        - patroni_restapi_client_certfile | default('', true) | length < 1
-        - (patroni_restapi_probe.status | default(-1)) not in [200, 503]
-      tags: always
-
-    # Patroni applies a reload asynchronously, so keep this identity for the rest of the playbook.
-    - name: "[Prepare] Use the server certificate for Patroni REST API requests"
-      ansible.builtin.set_fact:
-        patroni_restapi_client_certfile: "{{ patroni_restapi_certfile }}"
-        patroni_restapi_client_keyfile: "{{ patroni_restapi_keyfile }}"
-      when:
-        - inventory_hostname in groups['postgres_cluster']
-        - (patroni_restapi_client_probe.status | default(-1)) in [200, 503]
-      tags: always
-
     - name: "[Prepare] Get Patroni Cluster Leader Node"
       ansible.builtin.uri:
         url: >-
@@ -152,7 +144,6 @@
         patroni_restapi_effective_protocol: >-
           {{ (patroni_restapi_protocol | default('https'))
              if (patroni_restapi_probe.status | default(-1)) in [200, 503]
-             or (patroni_restapi_client_probe.status | default(-1)) in [200, 503]
              else ('http' if (patroni_restapi_protocol | default('https')) == 'https' else 'https') }}
       when: inventory_hostname in groups['postgres_cluster']
       tags: always

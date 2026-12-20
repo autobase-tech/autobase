@@ -72,10 +72,10 @@ The operator rotates external files. The postgres user must be able to read
 them. REST username and password checks still apply.
 
 To disable verification on a running cluster, set `none` and run
-`config_pgcluster.yml`. With a separate client identity, or a server
-certificate without clientAuth, keep both client paths set during that run
-and remove them afterwards. To disable TLS as well, first apply `none`, then
-disable TLS in a second run.
+`config_pgcluster.yml`. Keep the old client files available until the run
+finishes. Unless you supply both client paths, the playbook reuses the
+installed `ctl` identity during the reload from `optional` or `required`.
+To disable TLS as well, first apply `none`, then disable TLS in a second run.
 
 With `required`, disable the built-in HAProxy health checks. Set
 `cloud_load_balancer: false` unless using PgDog TCP checks. With Consul,
