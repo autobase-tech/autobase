@@ -61,6 +61,8 @@
       ansible.builtin.uri:
         # 'patroni_restapi_protocol' is redefined by the variable tests, use the protocol of the deployment
         url: "{{ 'https' if tls_cert_generate | default(true) | bool else 'http' }}://{{ bind_address }}:{{ patroni_restapi_port }}/metrics"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
         validate_certs: false
         return_content: true
       register: patroni_metrics

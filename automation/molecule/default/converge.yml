@@ -39,6 +39,7 @@
         postgresql_databases:
           - { db: "db1", encoding: "UTF8", lc_collate: "en_US.UTF-8", lc_ctype: "en_US.UTF-8", owner: "db1_user" }
         patroni_failsafe_mode: true
+        patroni_restapi_verify_client: "{{ lookup('ansible.builtin.env', 'PATRONI_RESTAPI_VERIFY_CLIENT') | default(['none', 'required'] | random, true) }}"
         cacheable: true
       delegate_to: localhost
       run_once: true # noqa run-once
@@ -49,6 +50,7 @@
           ---
           ansible_become_method: "{{ ansible_become_method }}"
           dcs_type: "{{ dcs_type }}"
+          patroni_restapi_verify_client: "{{ patroni_restapi_verify_client }}"
           pgdog_install: {{ pgdog_install | bool | lower }}
           cluster_name: "{{ cluster_name }}"
           synchronous_mode: {{ synchronous_mode | bool | lower }}

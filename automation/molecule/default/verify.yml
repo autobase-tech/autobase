@@ -73,6 +73,8 @@
       ansible.builtin.uri:
         url: "{{ patroni_restapi_protocol }}://{{ bind_address }}:{{ patroni_restapi_port }}/leader"
         ca_path: "{{ patroni_restapi_cafile | default(omit) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
         status_code: "{{ expected_status }}"
       vars:
         expected_status: "{{ patroni_response.status if shard_id == 0 else (503 if patroni_response.status == 200 else 200) }}"

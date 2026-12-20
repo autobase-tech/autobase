@@ -54,7 +54,8 @@
     group: postgres
     mode: "0644"
   notify: "restart vip-manager"
-  when: cluster_scaling is not defined or not cluster_scaling | bool
+  # The Patroni endpoint and client certificate paths belong to the local replica.
+  when: not cluster_scaling | default(false) | bool or vip_manager_dcs_type == 'patroni'
   tags: vip, vip_manager, vip_manager_conf
 
 - block: # if cluster_scaling (add_node.yml)
@@ -85,7 +86,7 @@
       loop_control:
         label: "{{ item.line }}"
       notify: "restart vip-manager"
-  when: cluster_scaling is defined and cluster_scaling | bool
+  when: cluster_scaling | default(false) | bool and vip_manager_dcs_type != 'patroni'
   tags: vip, vip_manager, vip_manager_conf
 
 - name: Generate systemd service file

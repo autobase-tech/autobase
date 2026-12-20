@@ -61,6 +61,32 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 | `patroni_restapi_keyfile`            | `"/etc/tls/server.key"` | REST API TLS key path (when HTTPS).         |
 | `patroni_restapi_cafile`             | `"/etc/tls/ca.crt"`     | REST API CA path (when HTTPS).              |
 
+Set `patroni_restapi_verify_client` to `none` (default), `optional` or `required`.
+Both verification modes require HTTPS and a trusted CA. With generated TLS,
+Patroni, patronictl, management probes and the Patroni-backed vip-manager use
+the generated dual-purpose certificate and key, including after rotation.
+For a separate identity or externally managed TLS, provision a matching
+clientAuth pair on every node and probe host. Set both absolute paths in
+`patroni_restapi_client_certfile` and `patroni_restapi_client_keyfile`.
+The operator rotates external files. The postgres user must be able to read
+them. REST username and password checks still apply.
+
+To disable verification on a running cluster, set `none` and run
+`config_pgcluster.yml`. Keep the old client files available until the run
+finishes. Unless you supply both client paths, the playbook reuses the
+installed `ctl` identity during the reload from `optional` or `required`.
+To disable TLS as well, first apply `none`, then disable TLS in a second run.
+
+With `required`, disable the built-in HAProxy health checks. Set
+`cloud_load_balancer: false` unless using PgDog TCP checks. With Consul,
+`required` also needs PgDog because the built-in PostgreSQL role checks
+cannot present a client certificate. Use `optional` to keep those checks
+while requiring certificates for write operations. External
+consumers including Prometheus scraping `/metrics` need a client certificate
+and key. The built-in Netdata Patroni collector only sends a CA. Set
+`netdata_patroni_collector: false` and arrange authenticated scraping
+separately. Other Netdata collectors are unaffected.
+
 ### Cluster Behavior Configuration
 
 | Variable                                              | Default   | Description                                                     |
