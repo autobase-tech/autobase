@@ -56,7 +56,6 @@ provisioner:
     group_vars:
       all:
         cluster_name: orders-db
-        patroni_restapi_verify_client: "${PATRONI_RESTAPI_VERIFY_CLIENT:-none}"
     host_vars:
       shard0-pg01: {shard_id: 0, consul_node_role: server}
       shard0-pg02: {shard_id: 0, consul_node_role: server}

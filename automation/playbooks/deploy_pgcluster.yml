@@ -390,6 +390,10 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.pre_checks
         tasks_from: patroni_client
+      # Initialized members already checked external files before discovery.
+      when: >-
+        existing_shard_member.status is not defined or
+        (tls_cert_generate | bool and patroni_restapi_client_certfile == patroni_restapi_certfile)
       tags: always
 
   roles:

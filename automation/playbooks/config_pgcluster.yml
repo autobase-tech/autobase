@@ -64,6 +64,7 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.pre_checks
         tasks_from: patroni_client
+      any_errors_fatal: true
       when:
         - inventory_hostname in groups['postgres_cluster']
         - patroni_restapi_verify_client != 'none'
@@ -229,6 +230,12 @@
   gather_facts: true
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  vars:
+    configure_vip_manager: "{{ not pgdog_install | bool and not with_haproxy_load_balancing | bool and cluster_vip | length > 0 }}"
+    # Keep vip-manager on its working client certificate until Patroni has reloaded.
+    defer_vip_manager: >-
+      {{ vip_manager_dcs_type == 'patroni' and patroni_restapi_verify_client == 'none'
+         and patroni_restapi_client_certfile | length > 0 }}
   pre_tasks:
     - name: Use a certificate source on the selected shard
       ansible.builtin.set_fact:
@@ -254,10 +261,13 @@
         - tls_cert_generate | default(true) | bool
         - not autobase_shards.explicit or target_shard | default('all') == 'all'
 
-    - name: Check Patroni client files after TLS distribution
+    - name: Check generated Patroni client files after TLS distribution
       ansible.builtin.import_role:
         name: vitabaks.autobase.pre_checks
         tasks_from: patroni_client
+      when:
+        - tls_cert_generate | bool
+        - patroni_restapi_client_certfile == patroni_restapi_certfile
       tags: always
 
     - name: Build a firewall_ports_dynamic_var
@@ -313,10 +323,7 @@
     - role: vitabaks.autobase.cron
 
     - role: vitabaks.autobase.vip_manager
-      when:
-        - not pgdog_install | bool
-        - not with_haproxy_load_balancing | bool
-        - cluster_vip | length > 0
+      when: configure_vip_manager and not defer_vip_manager
 
     - role: vitabaks.autobase.postgresql_users
       when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
@@ -337,6 +344,11 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.patroni
         tasks_from: config
+
+    - name: Configure vip-manager after disabling Patroni client verification
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.vip_manager
+      when: configure_vip_manager and defer_vip_manager
 
     - name: Configure pgbouncer
       ansible.builtin.import_role:
