@@ -137,12 +137,11 @@
             | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port
             | default('8008') }}/leader
         status_code: 200
-        # The CA path is omitted when the desired protocol is HTTP. Disable certificate
-        # validation only while using fallback HTTPS during an HTTPS-to-HTTP transition.
+        # Ansible loads TLS files even for HTTP. They may not exist until the next play.
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
-        ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
-        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
-        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
+        ca_path: "{{ patroni_restapi_cafile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
       register: patroni_leader_result
       changed_when: false
       failed_when: false
