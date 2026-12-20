@@ -78,7 +78,10 @@ and remove them afterwards. To disable TLS as well, first apply `none`, then
 disable TLS in a second run.
 
 With `required`, disable the built-in HAProxy health checks. Set
-`cloud_load_balancer: false` unless using PgDog TCP checks. External
+`cloud_load_balancer: false` unless using PgDog TCP checks. With Consul,
+`required` also needs PgDog because the built-in PostgreSQL role checks
+cannot present a client certificate. Use `optional` to keep those checks
+while requiring certificates for write operations. External
 consumers including Prometheus scraping `/metrics` need a client certificate
 and key. The built-in Netdata Patroni collector only sends a CA. Set
 `netdata_patroni_collector: false` and arrange authenticated scraping
