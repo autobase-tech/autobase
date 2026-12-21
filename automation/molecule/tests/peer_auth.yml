@@ -28,6 +28,21 @@
       ansible.builtin.assert:
         that: postgresql_pgpass == []
 
+    - name: Generate deployment credentials without an inventory superuser password
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: passwords
+      vars:
+        credential_source: localhost
+
+    - name: Keep the superuser password empty while generating other credentials
+      ansible.builtin.assert:
+        that:
+          - hostvars.localhost.patroni_superuser_password == ''
+          - patroni_replication_password | length > 0
+          - patroni_restapi_password | length > 0
+      no_log: true
+
     - name: Protect the superuser password from replication role updates
       block:
         - name: Check a shared superuser and replication role
