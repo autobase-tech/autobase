@@ -3,6 +3,7 @@
   ansible.builtin.assert:
     that:
       - patroni_superuser_username == 'postgres'
+      - patroni_replication_username != patroni_superuser_username
       - patroni_superuser_password | length == 0
       - patroni_use_unix_socket | bool
       - patroni_cluster_bootstrap_method == 'initdb'
@@ -22,7 +23,7 @@
       - postgresql_extensions | length == 0
       - postgresql_privs | length == 0
     fail_msg: >-
-      Peer adoption requires an existing postgres primary, an empty superuser password, Unix sockets,
+      Peer adoption requires an existing postgres primary, a separate replication role, an empty superuser password, Unix sockets,
       initdb bootstrap, no standby cluster or rewind, no pooler, exporters, custom WAL directory or SQL provisioning.
       See the peer authentication section of the collection README.
 

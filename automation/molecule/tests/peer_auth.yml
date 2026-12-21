@@ -28,6 +28,23 @@
       ansible.builtin.assert:
         that: postgresql_pgpass == []
 
+    - name: Protect the superuser password from replication role updates
+      block:
+        - name: Check a shared superuser and replication role
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: peer_auth
+          vars:
+            patroni_replication_username: postgres
+
+        - name: Fail if the shared role passed
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted postgres as the replication role.
+      rescue:
+        - name: Check the exact reason for rejection
+          ansible.builtin.assert:
+            that: ansible_failed_result.assertion == "patroni_replication_username != patroni_superuser_username"
+
     - name: Reject a trust rule shadowing peer
       block:
         - name: Check unsafe HBA ordering

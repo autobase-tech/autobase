@@ -156,8 +156,8 @@ and unrelated literal names may precede it. Put complex selectors after it
 so the check can establish which rule applies. The default list uses trust.
 Peer mode preserves the existing
 superuser password verifier and skips default superuser passfile entries.
-An explicit `postgresql_pgpass` list is still honored. Replication credentials
-are managed separately.
+An explicit `postgresql_pgpass` list is still honored. Use a separate replication
+role because Autobase manages its password.
 
 Use the default `initdb` bootstrap method with the existing primary. Disable
 standby-cluster mode, PgDog, Prometheus exporters and the PostgreSQL exporter.
