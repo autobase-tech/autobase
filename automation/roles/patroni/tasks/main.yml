@@ -530,7 +530,9 @@
         - name: Prepare PostgreSQL | check PostgreSQL is accepting connections
           become: true
           become_user: postgres
-          ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"
+          ansible.builtin.command: >-
+            {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
+            {{ '-h ' ~ (postgresql_unix_socket_dir | quote) if patroni_existing_primary_peer_auth | bool else '' }}
           register: pg_isready_result
           until: pg_isready_result.rc == 0
           retries: 30
@@ -907,7 +909,9 @@
     - name: Check PostgreSQL is started and accepting connections
       become: true
       become_user: postgres
-      ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"
+      ansible.builtin.command: >-
+        {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
+        {{ '-h ' ~ (postgresql_unix_socket_dir | quote) if patroni_existing_primary_peer_auth | bool else '' }}
       register: pg_isready_result
       until: pg_isready_result.rc == 0
       retries: "{{ pg_isready_retries | default(1000) }}"
