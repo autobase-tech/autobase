@@ -454,11 +454,18 @@
         tasks_from: config
       when: existing_shard_member.status | default(0) in [200, 503]
 
+    # Skip it when the cluster was restored from the stanza it archives to: the stanza already exists,
+    # and the restore may run with read-only access to the repository.
     - name: Create pgbackrest stanza
       ansible.builtin.import_role:
         name: vitabaks.autobase.pgbackrest
         tasks_from: stanza_create
-      when: pgbackrest_install | default(false) | bool
+      when:
+        - pgbackrest_install | default(false) | bool
+        - >-
+          patroni_cluster_bootstrap_method != 'pgbackrest' or
+          pgbackrest_patroni_cluster_restore_command is not
+          search('(^|\s)--stanza=' ~ (pgbackrest_stanza | regex_escape) ~ '(\s|$)')
 
     - name: Install and configure pgbouncer
       ansible.builtin.import_role:
