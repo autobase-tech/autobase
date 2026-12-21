@@ -1,0 +1,162 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+
+  tasks:
+    # PgDog replaces both PgBouncer and HAProxy. Its binaries require glibc 2.39 or newer.
+    - name: Set variables for the connection pooler test (randomly PgBouncer or PgDog)
+      ansible.builtin.set_fact:
+        pgdog_install: "{{ ([true, false] | random) if pgdog_supported_os | bool else false }}"
+        cacheable: true
+      vars:
+        pgdog_supported_os: >-
+          {{ (ansible_distribution == 'Ubuntu' and ansible_distribution_version is version('24.04', '>='))
+          or (ansible_distribution == 'Debian' and ansible_distribution_major_version | int >= 13)
+          or (ansible_os_family == 'RedHat' and ansible_distribution_major_version | int >= 10) }}
+      delegate_to: localhost
+      run_once: true # noqa run-once
+
+    - name: Set variables for PostgreSQL Cluster deployment test
+      ansible.builtin.set_fact:
+        ansible_become_method: su # Override become_method
+        firewall_enabled_at_boot: false
+        firewall_enable_ipv6: false # to prevent test failures in CI
+        swap_file_create: false # to prevent test failures in CI
+        sysctl_set: false # to prevent test failures in CI
+        chronyd_ignore_errors: true # to prevent failures in CI
+        nameservers: ["8.8.8.8", "9.9.9.9"]
+        timezone: "Etc/UTC"
+        pgbouncer_install: "{{ not pgdog_install | bool }}"
+        with_haproxy_load_balancing: "{{ false if pgdog_install | bool else ([true, false] | random) }}"
+        dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
+          else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
+        consul_node_role: server # if dcs_type: "consul"
+        postgresql_version: 18
+        postgresql_locale_provider: "{{ ['', 'libc', 'icu', 'builtin'] | random }}"
+        postgresql_icu_locale: "{{ ['und', 'en-US'] | random }}"
+        postgresql_builtin_locale: "{{ ['C', 'C.UTF-8', 'PG_UNICODE_FAST'] | random }}"
+        pgbouncer_processes: 2 # Test multiple pgbouncer processes (so_reuseport)
+        prometheus_exporters_install: true # Test the Prometheus exporters and the built-in metrics endpoints
+        node_exporter_collectors: [cpu, filesystem, meminfo, vmstat, timex] # Test limiting the collectors (those of the alerts)
+        patroni_tags: "datacenter=dc1,key1=value1"
+        balancer_tags: "datacenter=dc1"
+        enable_ssh_key_based_authentication: true
+        synchronous_mode: true
+        # Use low memory settings to allow testing on machines with limited RAM (e.g. 8 GB).
+        # 128MB shared_buffers and 512MB effective_cache_size are safe minimums for a
+        # functional test cluster; production sizing should use the defaults (25%/75% of RAM).
+        local_postgresql_parameters:
+          - { option: "shared_buffers", value: "128MB" }
+          - { option: "effective_cache_size", value: "512MB" }
+        postgresql_users:
+          - { name: "pgbouncer", password: "pgbouncer-test-pass" }
+          - { name: "db1_user", password: "db1_user-test-pass" }
+        postgresql_databases:
+          - { db: "db1", encoding: "UTF8", lc_collate: "en_US.UTF-8", lc_ctype: "en_US.UTF-8", owner: "db1_user" }
+        patroni_failsafe_mode: true
+        cacheable: true
+      delegate_to: localhost
+      run_once: true # noqa run-once
+
+    # vip-manager is not configured with PgDog
+    - name: Set variables for vip-manager test
+      ansible.builtin.set_fact:
+        cluster_vip: "{{ ['10.172.0.200', ''] | random }}" # Randomly test with and without VIP
+        vip_manager_dcs_type: "{{ [dcs_type, 'patroni'] | random }}" # Randomly choose between dcs_type value or 'patroni'
+      delegate_to: localhost
+      run_once: true # noqa run-once
+      when: not with_haproxy_load_balancing | bool and not pgdog_install | bool
+
+    - name: Write test_vars.yml file (for Molecule verify)
+      ansible.builtin.copy:
+        content: |
+          ---
+          ansible_become_method: "{{ ansible_become_method }}"
+          dcs_type: "{{ dcs_type }}"
+          pgdog_install: {{ pgdog_install | bool | lower }}
+          cluster_name: "{{ cluster_name }}"
+          synchronous_mode: {{ synchronous_mode | bool | lower }}
+          pgbouncer_processes: {{ pgbouncer_processes }}
+          prometheus_exporters_install: {{ prometheus_exporters_install | bool | lower }}
+          test_postgresql_version: {{ postgresql_version }}
+          postgresql_locale_provider: "{{ postgresql_locale_provider }}"
+          postgresql_icu_locale: "{{ postgresql_icu_locale }}"
+          postgresql_builtin_locale: "{{ postgresql_builtin_locale }}"
+        dest: "../../test_vars.yml"
+      delegate_to: localhost
+      run_once: true # noqa run-once
+
+    # Consul package for OracleLinux missing in HashiCorp repository
+    # Only the installation of a binary file is supported
+    - name: "Set variables: 'consul_install_from_repo: false' and 'patroni_installation_method: pip'"
+      ansible.builtin.set_fact:
+        consul_install_from_repo: false # whether to install consul from repository as opposed to installing the binary directly
+        patroni_installation_method: "pip" # the "rpm" method is supported only for consul installed from the repository
+      when:
+        - dcs_type == "consul"
+        - ansible_distribution == "OracleLinux"
+
+    - name: Set variables for custom PostgreSQL data and WAL directory test
+      ansible.builtin.set_fact:
+        postgresql_data_dir: "/pgdata/{{ postgresql_version }}/main"
+        postgresql_wal_dir: "/pgwal/{{ postgresql_version }}/pg_wal"
+
+    - name: Set variables for Extensions test
+      ansible.builtin.set_fact:
+        enable_timescale: true
+        enable_pg_repack: true
+        enable_pg_cron: true
+        enable_pgaudit: true
+        enable_pgvector: true
+        enable_postgis: true
+        enable_pgrouting: true
+        enable_pg_wait_sampling: true
+        enable_pg_stat_kcache: true
+        enable_pg_partman: true
+        enable_pgvectorscale: "{{ true if ansible_os_family == 'Debian' else false }}" # pgvectorscale packages are available only for Debian-based disros.
+        # create extension
+        postgresql_extensions:
+          - { ext: "vector", db: "postgres" }
+        #  - { ext: "vectorscale", db: "postgres" }
+
+    - name: Set variables for PostgreSQL Cluster update test
+      ansible.builtin.set_fact:
+        target: system # includes updates to Postgres, Patroni, and all system packages
+
+    - name: Add repository GPG key
+      ansible.builtin.command: "rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-{{ ansible_distribution_major_version }}"
+      when: ansible_distribution == "AlmaLinux"
+
+    - name: Update all system packages
+      ansible.builtin.include_role:
+        name: ../../roles/update
+        tasks_from: system
+
+    - name: Install openssh-server package
+      become: true
+      ansible.builtin.package:
+        name: openssh-server
+        state: present
+
+    - name: Start ssh service
+      become: true
+      ansible.builtin.systemd:
+        name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+        state: started
+        enabled: true
+
+    - name: Delete "/run/nologin" file (if exists)
+      become: true
+      ansible.builtin.file:
+        path: /run/nologin
+        state: absent
+
+- name: Deploy PostgreSQL Cluster test
+  ansible.builtin.import_playbook: ../../playbooks/deploy_pgcluster.yml
+
+- name: Config PostgreSQL Cluster test
+  ansible.builtin.import_playbook: ../../playbooks/config_pgcluster.yml
+
+- name: Update PostgreSQL Cluster test
+  ansible.builtin.import_playbook: ../../playbooks/update_pgcluster.yml

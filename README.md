@@ -18,14 +18,33 @@ Autobase automates the deployment and management of highly available PostgreSQL 
 
 Say goodbye to manual database management 👋
 
-## Documentation
+## Try Autobase Platform
 
-Autobase documentation can be found [here](https://autobase.tech/docs).
+Run a self-hosted PostgreSQL platform in your own infrastructure.
+Start free with all platform features for up to 2 clusters
+
+- [Install Autobase Platform](https://autobase.tech/docs?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top#getting-started)
+- [Try Live Demo](https://demo.autobase.tech/?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top)
+- [View Pricing](https://autobase.tech/pricing?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_top)
+
+## PostgreSQL Sharding with Autobase and PgDog
+
+Sharding enables PostgreSQL to scale horizontally by distributing data and workloads across multiple shards, offering virtually unlimited scalability.
+
+Managing a distributed database spanning dozens or even hundreds of servers is a complex task. Autobase automates the deployment and lifecycle management of the entire infrastructure, making it as easy to manage as a single PostgreSQL cluster.
+
+Each shard is an independent, highly available PostgreSQL cluster powered by Patroni, with its own replication, automatic failover, backup, and recovery.
+
+[PgDog](https://github.com/pgdogdev/pgdog) brings these shards together behind a unified PostgreSQL endpoint, providing transparent query routing, connection pooling, and load balancing.
+
+See the [PgDog deployment guide](./automation/roles/pgdog/README.md) and [example inventory](./automation/inventory.example.yml).
+
+> [!NOTE]
+> PgDog is currently in beta testing and will be enabled by default in Autobase 3.0.
 
 ## Architecture
 
-![PostgreSQL cluster architecture](images/autobase-postgres.light.png#gh-light-mode-only)
-![PostgreSQL cluster architecture](images/autobase-postgres.dark.png#gh-dark-mode-only)
+![PostgreSQL cluster architecture](https://github.com/user-attachments/assets/4912bd4a-dc09-4924-8dff-0caa29ff2643)
 
 For a detailed description of the cluster components, visit the [Architecture](https://autobase.tech/docs/overview/architecture) page.
 
@@ -35,7 +54,7 @@ You can deploy PostgreSQL clusters using Autobase Platform (UI), the Ansible Col
 
 ### Autobase Platform (UI)
 
-- [Autobase Platform](./console/README.md) - an internal database platform for PostgreSQL, bringing the managed database experience of DBaaS into your own infrastructure.
+- [Autobase Platform](https://autobase.tech/docs?utm_source=github&utm_medium=referral&utm_campaign=starter&utm_content=readme_getting_started#getting-started) - an internal database platform for PostgreSQL, bringing the managed database experience of DBaaS into your own infrastructure.
 
 ### Ansible Collection
 
@@ -64,13 +83,11 @@ Autobase supports the following Linux distributions and CPU architectures.
 **CPU architectures:** x86_64 (amd64), aarch64 (arm64).
 
 > [!NOTE]
-> [PgDog](./automation/roles/pgdog/README.md) is currently in beta testing and will be enabled by default in Autobase 3.0.
->
-> It needs glibc 2.39 or newer, so it only runs on Debian 13, Ubuntu 24.04+ and the version 10 releases of the RHEL family.
+> PgDog requires glibc 2.39 or newer and is supported on Debian 13, Ubuntu 24.04 or newer, and version 10 releases of the RHEL family.
 
 ### PostgreSQL Versions
 
-Supported PostgreSQL major versions: 10, 11, 12, 13, 14, 15, 16, 17, 18.
+Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18.
 
 Available PostgreSQL versions depend on the operating system and package repositories.
 

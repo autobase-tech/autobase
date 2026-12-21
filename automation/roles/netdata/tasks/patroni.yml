@@ -1,0 +1,8 @@
+---
+- name: Manage the Patroni collector job
+  ansible.builtin.import_tasks: prometheus.yml
+  vars:
+    netdata_prometheus_job_name: autobase_patroni
+    netdata_prometheus_job_enabled: "{{ netdata_patroni_collector | bool }}"
+    netdata_prometheus_job_template: patroni.yml.j2
+  tags: netdata_patroni

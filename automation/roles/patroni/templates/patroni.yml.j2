@@ -1,7 +1,7 @@
 #jinja2: trim_blocks:True,lstrip_blocks:True
 ---
 
-scope: {{ patroni_cluster_name }}
+scope: {{ patroni_scope }}
 name: {{ ansible_hostname }}
 namespace: /{{ patroni_etcd_namespace | default('service') }}
 
@@ -30,6 +30,9 @@ restapi:
   {% if patroni_restapi_protocol | default('http') == 'https' and patroni_restapi_cafile | default('') | length > 0 %}
   cafile: {{ patroni_restapi_cafile }}
   {% endif %}
+  {% if patroni_restapi_verify_client | default('none') != 'none' %}
+  verify_client: {{ patroni_restapi_verify_client }}
+  {% endif %}
 {% if patroni_restapi_password | default('') | length > 0 %}
   authentication:
     username: {{ patroni_restapi_username | default('patroni') }}
@@ -43,6 +46,13 @@ restapi:
   request_queue_size: {{ patroni_restapi_request_queue_size |int }}
 {% endif %}
 
+{% if patroni_restapi_verify_client | default('none') != 'none' %}
+ctl:
+  cacert: {{ patroni_restapi_cafile | to_json }}
+  certfile: {{ patroni_restapi_client_certfile | to_json }}
+  keyfile: {{ patroni_restapi_client_keyfile | to_json }}
+
+{% endif %}
 {% if dcs_type == 'etcd' %}
 etcd3:
   {% if not dcs_exists|bool %}
@@ -125,15 +135,17 @@ bootstrap:
       {% for parameter in postgresql_parameters_dcs %}
         {{ parameter.option }}: "{{ parameter.value }}"
       {% endfor %}
-    {% if patroni_standby_cluster.host is defined and patroni_standby_cluster.host | length > 0 %}
+    {% if patroni_standby_cluster_enabled %}
     standby_cluster:
+      {% if patroni_standby_cluster.host | default('', true) | length > 0 %}
       host: {{ patroni_standby_cluster.host }}
-      port: {{ patroni_standby_cluster.port }}
-      {% if patroni_standby_cluster.primary_slot_name is defined and patroni_standby_cluster.primary_slot_name | length > 0 %}
+      port: {{ patroni_standby_cluster.port | default(5432, true) }}
+        {% if patroni_standby_cluster.primary_slot_name | default('', true) | length > 0 %}
       primary_slot_name: {{ patroni_standby_cluster.primary_slot_name }}
+        {% endif %}
       {% endif %}
-      {% if patroni_standby_cluster.restore_command is defined and patroni_standby_cluster.restore_command | length > 0 %}
-      restore_command: {{ patroni_standby_cluster.restore_command }}
+      {% if patroni_standby_cluster.restore_command | default('', true) | length > 0 %}
+      restore_command: {{ patroni_standby_cluster.restore_command | to_json }}
       {% endif %}
       {% if patroni_standby_cluster.recovery_min_apply_delay is defined and patroni_standby_cluster.recovery_min_apply_delay | length > 0 %}
       recovery_min_apply_delay: {{ patroni_standby_cluster.recovery_min_apply_delay }}
@@ -214,7 +226,7 @@ postgresql:
       {{ parameter.option }}: {{ parameter.value }}
 {%   endif %}
 {% endfor %}
-#    rewind:  # Has no effect on postgres 10 and lower
+#    rewind:
 #      username: rewind_user
 #      password: rewind_password
   parameters:

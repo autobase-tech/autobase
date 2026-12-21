@@ -1,26 +1,38 @@
 ---
 # Check the maximum lag of the logical replication slots (blue-green deployment method)
 - block:
+    - name: Capture the publisher WAL position after writes have stopped
+      ansible.builtin.command: >-
+        {{ psql_command }} -tAXc "select pg_current_wal_lsn()"
+      register: logical_cutover_lsn
+      changed_when: false
+      when: logical_capture_cutover_lsn | default(false) | bool
+
     - name: "Ensure logical replication lag is no more than {{ max_replication_lag_bytes | default(0) | int | human_readable }}"
       ansible.builtin.command: >-
         {{ psql_command }} -tAXc "
-        select pg_wal_lsn_diff(pg_current_wal_lsn(),confirmed_flush_lsn) as lag_bytes
+        select greatest(0, max(pg_wal_lsn_diff({{ cutoff }}, confirmed_flush_lsn)))
         from pg_replication_slots
-        where slot_name like '{{ pg_subscription_slot_name }}%'
-        order by lag_bytes desc limit 1"
+        where slot_name in ('{{ expected_slots | join("', '") }}')
+        having count(*) = {{ expected_slots | length }} and bool_and(active and confirmed_flush_lsn is not null)"
       register: pg_lag_bytes
       changed_when: false
-      failed_when: false
-      until: pg_lag_bytes.stdout|int <= max_replication_lag_bytes|int
+      vars:
+        lag_reached: >-
+          {{ pg_lag_bytes.rc == 0 and pg_lag_bytes.stdout is match('^[0-9]+$')
+             and pg_lag_bytes.stdout | int <= max_replication_lag_bytes | int }}
+      failed_when: not lag_reached
+      until: lag_reached
       retries: "{{ pg_switchover_no_lag_wait_timeout | default(10) }}"
       delay: 1
+      ignore_errors: true
 
     - name: "Print logical replication lag"
       ansible.builtin.debug:
         msg: "Current replication lag: {{ pg_lag_bytes.stdout | int | human_readable }}"
       when:
-        - pg_lag_bytes.stdout is defined
-        - pg_lag_bytes.stdout|int <= max_replication_lag_bytes|int
+        - pg_lag_bytes is succeeded
+        - pg_lag_bytes.stdout is match('^[0-9]+$')
 
     - block: # stop, if logical replication lag is high
         - name: Disable read-only mode (rollback changes)
@@ -30,13 +42,27 @@
         - name: "Pre-Check error. High logical replication lag"
           ansible.builtin.fail:
             msg:
-              - "High logical replication lag ({{ pg_lag_bytes.stdout | int | human_readable }}) detected."
-              - "Maximum allowed lag is {{ max_replication_lag_bytes | int | human_readable }}."
-              - "Please try again later."
-      when:
-        - pg_lag_bytes.stdout is defined
-        - pg_lag_bytes.stdout|int > max_replication_lag_bytes|int
+              - "Logical replication did not catch up on {{ inventory_hostname }}."
+              - "Expected active slots {{ expected_slots | join(', ') }} with lag at most {{ max_replication_lag_bytes | int | human_readable }}."
+      when: pg_lag_bytes is failed
   vars:
+    cutoff: >-
+      {{ "'" ~ (logical_cutover_lsn.stdout | trim) ~ "'::pg_lsn"
+         if logical_capture_cutover_lsn | default(false) | bool else 'pg_current_wal_lsn()' }}
+    slot_prefix: "{{ pg_reverse_subscription_slot_name if reverse_replication | default(false) | bool else pg_subscription_slot_name }}"
+    expected_slots: >-
+      {% set slots = [] -%}
+      {% for dbname in source_databases -%}
+      {% set base = (slot_prefix ~ '_' ~ dbname) | lower | regex_replace('[^a-z0-9_]+', '_') -%}
+      {% if pg_publication_count | int == 1 -%}
+      {% set _ = slots.append(base) -%}
+      {% else -%}
+      {% for idx in range(1, pg_publication_count | int + 1) -%}
+      {% set _ = slots.append(base ~ '_' ~ ('%02d' % idx)) -%}
+      {% endfor -%}
+      {% endif -%}
+      {% endfor -%}
+      {{ slots }}
     psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"

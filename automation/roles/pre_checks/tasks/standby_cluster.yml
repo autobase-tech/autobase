@@ -4,36 +4,58 @@
 
 - name: "Parse source cluster hosts (patroni_standby_cluster.host)"
   ansible.builtin.set_fact:
+    standby_source_group: "{{ 'standby_source_shard' ~ shard_id if shard_id is defined else 'source_cluster' }}"
+    standby_config_host: "{{ patroni_bootstrap_host if shard_id is defined else groups['postgres_cluster'][0] }}"
     source_cluster_hosts: >-
       {{
         (patroni_standby_cluster.host | default('') | string)
-        | regex_replace('\\s+', '')
         | split(',')
+        | map('trim')
         | reject('equalto', '')
         | list
       }}
+  when:
+    - inventory_hostname in groups.get('postgres_cluster', [])
+    - patroni_standby_cluster.host | default('') | length > 0
 
 - name: "Validate source cluster IP addresses"
   ansible.builtin.assert:
     that:
+      - source_cluster_hosts | length > 0
       - source_cluster_hosts | reject('match', '^\\d+\\.\\d+\\.\\d+\\.\\d+$') | list | length == 0
     fail_msg: >
       Invalid source cluster IPs:
       {{ source_cluster_hosts | reject('match', '^\\d+\\.\\d+\\.\\d+\\.\\d+$') | list }}
-  run_once: true # noqa run-once
+    quiet: true
+  when: standby_source_group is defined
 
-- name: 'Add source cluster hosts to group "source_cluster" (in-memory inventory)'
+- name: Require each member of a standby shard to use the same source addresses
+  ansible.builtin.fail:
+    msg: Set the same patroni_standby_cluster.host on every node in the standby shard.
+  when:
+    - shard_id is defined and standby_source_group is defined
+    - >-
+      patroni_shard_hosts | map('extract', hostvars) | map(attribute='source_cluster_hosts', default=[])
+      | reject('equalto', source_cluster_hosts) | list | length > 0
+
+- name: Register the source hosts for each standby shard
   ansible.builtin.add_host:
-    name: "{{ item }}"
-    groups: source_cluster
-    ansible_ssh_host: "{{ source_cluster_host_public_ip | default(item) }}"
+    name: "{{ item.1 }}"
+    groups: "{{ item.0.standby_source_group }}"
+    ansible_ssh_host: "{{ item.0.source_cluster_host_public_ip | default(item.1) }}"
     # source_cluster_host_public_ip is optional to override SSH host if needed.
     # Note: it works if only one host is specified in patroni_standby_cluster.host variable.
-  loop: "{{ source_cluster_hosts }}"
+  loop: "{{ standby_hosts | subelements('source_cluster_hosts') }}"
+  loop_control:
+    label: "{{ item.0.standby_source_group }} / {{ item.1 }}"
+  vars:
+    standby_hosts: >-
+      {{ groups.get('postgres_cluster', []) | intersect(ansible_play_hosts)
+         | map('extract', hostvars) | selectattr('standby_source_group', 'defined') | list }}
   changed_when: false
   when:
-    - patroni_standby_cluster.host | default('') | string != ''
-    - (groups.get('source_cluster', []) | length) == 0
+    - item.0.inventory_hostname == item.0.standby_config_host
+    - item.0.standby_source_group != 'source_cluster' or groups.get('source_cluster', []) | length == 0
 
 # if 'patroni_standby_cluster_auto_hba' is 'true'
 # Note: The PostgreSQL configuration update is performed after retrieving the patroni_superuser_password.
@@ -43,7 +65,7 @@
     marker: "# {mark} ANSIBLE: TEMPORARY RULE FOR standby cluster"
     insertbefore: BOF
     block: |
-      {% for h in (groups.get('postgres_cluster', []) ) %}
+      {% for h in patroni_shard_hosts %}
       {% set addr = (
            hostvars[h].patroni_bind_address
            | default(hostvars[h].bind_address, true)
@@ -53,11 +75,10 @@
       host replication {{ patroni_replication_username }} {{ addr }}/32 {{ pg_password_encryption }}
       {% endfor %}
   delegate_to: "{{ item }}"
-  loop: "{{ groups.get('source_cluster', []) }}"
+  loop: "{{ groups.get(standby_source_group | default(''), []) }}"
   vars:
     pg_conf_dir: "{{ source_cluster_postgresql_conf_dir | default(postgresql_conf_dir) }}"
     pg_password_encryption: "{{ source_cluster_postgresql_password_encryption_algorithm | default(postgresql_password_encryption_algorithm) }}"
   when:
     - patroni_standby_cluster_auto_hba | default(true) | bool
-    - (groups.get('source_cluster', []) | length) > 0
-    - inventory_hostname == groups['postgres_cluster'][0] # run once
+    - inventory_hostname == standby_config_host | default('')

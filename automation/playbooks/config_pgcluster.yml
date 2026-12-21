@@ -1,6 +1,12 @@
 ---
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+  vars:
+    shard_config_addresses: true
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
+
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
-  hosts: postgres_cluster:etcd_cluster
+  hosts: "postgres_cluster:etcd_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -29,9 +35,68 @@
         name: vitabaks.autobase.common
       tags: always
 
+    - name: Validate active PgDog routes before applying shared changes
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pgdog
+        tasks_from: check_routes
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+      tags: always
+
+    - name: Require all shards for TLS certificate rotation
+      ansible.builtin.fail:
+        msg: Use target_shard=all to rotate certificates shared by all PgDog instances.
+      when:
+        - autobase_shards.explicit
+        - tls_cert_generate | bool
+        - (tls_ca_regenerate | default(false) | bool) or (tls_cert_regenerate | default(false) | bool)
+        - target_shard | default('all') != 'all'
+      tags: always
+
     - name: "[Prepare] Set maintenance variable"
       ansible.builtin.set_fact:
         postgresql_cluster_maintenance: true
+      tags: always
+
+    - name: Check externally provisioned Patroni client files before discovery
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      any_errors_fatal: true
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - patroni_restapi_verify_client != 'none'
+        - not (tls_cert_generate | bool) or patroni_restapi_client_certfile != patroni_restapi_certfile
+      tags: always
+
+    # GET /leader succeeds without a certificate in optional mode, but PATCH /config
+    # still requires one until Patroni applies the reload. Read the old identity before
+    # overwriting patroni.yml, unless the operator supplied one for this run.
+    - name: "[Prepare] Read the installed Patroni configuration before disabling client verification"
+      ansible.builtin.slurp:
+        src: "{{ patroni_config_file | default('/etc/patroni/patroni.yml') }}"
+      register: installed_patroni_config
+      no_log: true
+      failed_when: false # A host without a local configuration can still be probed.
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - patroni_restapi_protocol == 'https'
+        - patroni_restapi_verify_client == 'none'
+        - patroni_restapi_client_certfile | length == 0
+      tags: always
+
+    - name: "[Prepare] Keep the installed Patroni client identity during the reload"
+      ansible.builtin.set_fact:
+        patroni_restapi_client_certfile: "{{ installed_config.ctl.certfile | default(patroni_restapi_certfile, true) }}"
+        patroni_restapi_client_keyfile: "{{ installed_config.ctl.keyfile | default(patroni_restapi_keyfile, true) }}"
+      vars:
+        installed_config: "{{ installed_patroni_config.content | b64decode | from_yaml }}"
+      when:
+        - installed_patroni_config.content is defined
+        - installed_config.restapi.verify_client | default('none') in ['optional', 'required']
+      no_log: true
       tags: always
 
     # When enabling TLS on an existing non-TLS cluster, the desired protocol is HTTPS,
@@ -47,6 +112,8 @@
         status_code: [200, 503]
         validate_certs: false
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_restapi_probe
       changed_when: false
       failed_when: false
@@ -63,10 +130,11 @@
             | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port
             | default('8008') }}/leader
         status_code: 200
-        # The CA path is omitted when the desired protocol is HTTP. Disable certificate
-        # validation only while using fallback HTTPS during an HTTPS-to-HTTP transition.
+        # Ansible loads TLS files even for HTTP. They may not exist until the next play.
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
-        ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        ca_path: "{{ patroni_restapi_cafile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) if patroni_restapi_effective_protocol == 'https' else omit }}"
       register: patroni_leader_result
       changed_when: false
       failed_when: false
@@ -85,11 +153,11 @@
     - name: The Patroni cluster is unhealthy
       ansible.builtin.fail:
         msg: >
-          No healthy leader node detected in cluster '{{ patroni_cluster_name | default('postgres-cluster') }}'.
+          No healthy leader node detected in cluster '{{ patroni_scope }}'.
           Please ensure the cluster is up and node responds on REST API port ({{ patroni_restapi_port | default('8008') }}).
       when:
-        - inventory_hostname == groups['postgres_cluster'][0]
-        - (groups.get('postgres_cluster', [])
+        - inventory_hostname == patroni_shard_hosts[0]
+        - (patroni_shard_hosts
             | map('extract', hostvars)
             | selectattr('patroni_leader_result.status', 'defined')
             | selectattr('patroni_leader_result.status', 'equalto', 200)
@@ -110,8 +178,8 @@
         name: "{{ item }}"
         groups: primary
         postgresql_exists: true
-      when: hostvars[item]['patroni_leader_result']['status'] == 200
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 200
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       check_mode: false
       tags: always
@@ -121,16 +189,25 @@
         name: "{{ item }}"
         groups: secondary
         postgresql_exists: true
-      when: hostvars[item]['patroni_leader_result']['status'] == 503
-      loop: "{{ groups['postgres_cluster'] }}"
+      when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 503
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       check_mode: false
+      tags: always
+
+    - name: Require all PgDog routers before applying shared configuration
+      ansible.builtin.fail:
+        msg: All PgDog hosts must have a responding Patroni API before publishing shared configuration.
+      when:
+        - pgdog_install | bool
+        - target_shard | default('all') == 'all'
+        - groups['postgres_cluster'] | difference(groups.get('primary', []) + groups.get('secondary', [])) | length > 0
       tags: always
 
     - name: "Print Patroni Cluster info"
       ansible.builtin.debug:
         msg:
-          - "Cluster Name: {{ patroni_cluster_name | default('postgres-cluster') }}"
+          - "Cluster Name: {{ patroni_scope }}"
           - "Cluster Leader: {{ ansible_hostname }}"
       when: inventory_hostname in groups['primary'] | default([])
       tags: always
@@ -147,13 +224,28 @@
       tags: always
 
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
-  hosts: "primary:secondary"
+  hosts: "primary:secondary:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  vars:
+    configure_vip_manager: "{{ not pgdog_install | bool and not with_haproxy_load_balancing | bool and cluster_vip | length > 0 }}"
+    # Keep vip-manager on its working client certificate until Patroni has reloaded.
+    defer_vip_manager: >-
+      {{ vip_manager_dcs_type == 'patroni' and patroni_restapi_verify_client == 'none'
+         and patroni_restapi_client_certfile | length > 0 }}
   pre_tasks:
+    - name: Use a certificate source on the selected shard
+      ansible.builtin.set_fact:
+        tls_source_host: "{{ patroni_bootstrap_host }}"
+      when:
+        - not autobase_shards.explicit
+        - target_shard | default('all') != 'all'
+        - tls_source_host is undefined
+      tags: tls, tls_cert_generate, tls_cert_copy
+
     - block: # Ensure Postgres TLS certificates exist on all nodes
         - name: Generate Postgres TLS certificate
           ansible.builtin.import_role:
@@ -165,7 +257,18 @@
           ansible.builtin.import_role:
             name: vitabaks.autobase.tls_certificate
             tasks_from: copy
-      when: tls_cert_generate | default(true) | bool
+      when:
+        - tls_cert_generate | default(true) | bool
+        - not autobase_shards.explicit or target_shard | default('all') == 'all'
+
+    - name: Check generated Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      when:
+        - tls_cert_generate | bool
+        - patroni_restapi_client_certfile == patroni_restapi_certfile
+      tags: always
 
     - name: Build a firewall_ports_dynamic_var
       ansible.builtin.set_fact:
@@ -220,17 +323,16 @@
     - role: vitabaks.autobase.cron
 
     - role: vitabaks.autobase.vip_manager
-      when: not with_haproxy_load_balancing | default(false) | bool and
-        (cluster_vip is defined and cluster_vip | length > 0)
+      when: configure_vip_manager and not defer_vip_manager
 
     - role: vitabaks.autobase.postgresql_users
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_databases
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_schemas
-      when: inventory_hostname in groups['primary']
+      when: inventory_hostname in groups['primary'] and target_shard | default('all') == 'all'
 
     - role: vitabaks.autobase.postgresql_index_maintenance
 
@@ -243,6 +345,11 @@
         name: vitabaks.autobase.patroni
         tasks_from: config
 
+    - name: Configure vip-manager after disabling Patroni client verification
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.vip_manager
+      when: configure_vip_manager and defer_vip_manager
+
     - name: Configure pgbouncer
       ansible.builtin.import_role:
         name: vitabaks.autobase.pgbouncer
@@ -252,7 +359,9 @@
     - name: Configure pgdog
       ansible.builtin.import_role:
         name: vitabaks.autobase.pgdog
-      when: pgdog_install | default(false) | bool
+      when:
+        - pgdog_install | default(false) | bool
+        - target_shard | default('all') == 'all'
 
     - name: Configure PgBouncer monitoring
       ansible.builtin.import_role:
@@ -263,8 +372,23 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.prometheus_exporters
 
+    - name: Configure Patroni monitoring in Netdata
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.netdata
+        tasks_from: patroni
+
+    - name: Configure PgDog monitoring in Netdata
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.netdata
+        tasks_from: pgdog
+
+    - name: Configure pgBackRest monitoring in Netdata
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.netdata
+        tasks_from: pgbackrest
+
 - name: config_pgcluster | Configure pgBackRest
-  hosts: pgbackrest:postgres_cluster
+  hosts: "pgbackrest:postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -298,7 +422,7 @@
   tags: patroni_conf
 
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster and info
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -312,6 +436,8 @@
             | default('8008') }}/leader
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: current_patroni_leader_result
       changed_when: false
       failed_when: false
@@ -321,18 +447,26 @@
       tags: always
   roles:
     - role: vitabaks.autobase.postgresql_extensions
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # after the extensions, so that privileges can be granted on their objects
     - role: vitabaks.autobase.postgresql_privs
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: current_patroni_leader_result.status | default(0) == 200 and target_shard | default('all') == 'all'
 
     # finish (info)
+    # The role's tasks are run_once, so 'when' is evaluated only on the first host of the play,
+    # which may be a replica: check that the cluster has a leader on any host of the play.
     - role: vitabaks.autobase.deploy_finish
-      when: current_patroni_leader_result.status | default(0) == 200
+      when: >-
+        ansible_play_hosts
+        | map('extract', hostvars)
+        | selectattr('current_patroni_leader_result.status', 'defined')
+        | selectattr('current_patroni_leader_result.status', 'equalto', 200)
+        | list | length > 0
 
     - role: vitabaks.autobase.secrets
       when:
         - current_patroni_leader_result.status | default(0) == 200
+        - target_shard | default('all') == 'all'
         - secrets_provider | default('') | length > 0
       tags: secrets, postgresql_users

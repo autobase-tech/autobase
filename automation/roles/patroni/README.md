@@ -8,7 +8,10 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 
 | Variable                           | Default              | Description                                                                                                       |
 | ---------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `patroni_cluster_name`             | `"postgres-cluster"` | PostgreSQL cluster name (must be unique for each cluster)                                                         |
+| `cluster_name` | `postgres-cluster` | Logical cluster name for shared resources. Existing inventories can omit it and keep their explicit `patroni_cluster_name`. |
+| `patroni_scope` | `cluster_name`, with `-shardN` appended if the cluster has several shards | Patroni DCS scope and default namespace for shard-local backups. |
+| `patroni_tags` | Unset | Comma-separated `key=value` tags for this Patroni member, for example `nosync=true,nofailover=true`. |
+| `patroni_replicatefrom` | Unset | Set on a replica to the upstream member name shown by `patronictl list` for cascading replication. In a sharded deployment, the upstream must be in the same shard. |
 | `patroni_superuser_username`       | `"postgres"`         | PostgreSQL superuser username                                                                                     |
 | `patroni_superuser_password`       | `""`                 | PostgreSQL superuser password (auto-generated if empty)                                                           |
 | `patroni_replication_username`     | `"replicator"`       | PostgreSQL replication user username                                                                              |
@@ -57,6 +60,32 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 | `patroni_restapi_certfile`           | `"/etc/tls/server.crt"` | REST API TLS cert path (when HTTPS).        |
 | `patroni_restapi_keyfile`            | `"/etc/tls/server.key"` | REST API TLS key path (when HTTPS).         |
 | `patroni_restapi_cafile`             | `"/etc/tls/ca.crt"`     | REST API CA path (when HTTPS).              |
+
+Set `patroni_restapi_verify_client` to `none` (default), `optional` or `required`.
+Both verification modes require HTTPS and a trusted CA. With generated TLS,
+Patroni, patronictl, management probes and the Patroni-backed vip-manager use
+the generated dual-purpose certificate and key, including after rotation.
+For a separate identity or externally managed TLS, provision a matching
+clientAuth pair on every node and probe host. Set both absolute paths in
+`patroni_restapi_client_certfile` and `patroni_restapi_client_keyfile`.
+The operator rotates external files. The postgres user must be able to read
+them. REST username and password checks still apply.
+
+To disable verification on a running cluster, set `none` and run
+`config_pgcluster.yml`. Keep the old client files available until the run
+finishes. Unless you supply both client paths, the playbook reuses the
+installed `ctl` identity during the reload from `optional` or `required`.
+To disable TLS as well, first apply `none`, then disable TLS in a second run.
+
+With `required`, disable the built-in HAProxy health checks. Set
+`cloud_load_balancer: false` unless using PgDog TCP checks. With Consul,
+`required` also needs PgDog because the built-in PostgreSQL role checks
+cannot present a client certificate. Use `optional` to keep those checks
+while requiring certificates for write operations. External
+consumers including Prometheus scraping `/metrics` need a client certificate
+and key. The built-in Netdata Patroni collector only sends a CA. Set
+`netdata_patroni_collector: false` and arrange authenticated scraping
+separately. Other Netdata collectors are unaffected.
 
 ### Cluster Behavior Configuration
 
@@ -129,8 +158,8 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 
 Requirements:
 
-1. the cluster name for standby cluster must be unique (see 'patroni_cluster_name' variable)
-2. the IP addresses (or network) of the standby cluster servers must be added to the pg_hba.conf of the Main Cluster (see 'postgresql_pg_hba' variable).
+1. the cluster name for standby cluster must be unique (see `cluster_name`)
+2. for streaming replication, the IP addresses (or network) of the standby cluster servers must be added to the source cluster's `pg_hba.conf` (see `postgresql_pg_hba`).
 
 Custom methods selected in `patroni_standby_cluster.create_replica_methods` must also be listed in `patroni_create_replica_methods`,
 so their command definitions are included in the generated Patroni configuration.
@@ -151,7 +180,9 @@ patroni_standby_cluster:
 
 In this example, both the standby leader and regular replicas are created from the pgBackRest repository.
 With `pgbackrest_install: true`, the shared `restore_command` is configured automatically.
-Set `patroni_standby_cluster.restore_command` only if the standby cluster needs a different command.
+For archive-only recovery, set `patroni_standby_cluster.restore_command` and omit `host`.
+Use the PostgreSQL credentials from the source cluster. When deploying from an empty data directory,
+configure a replica creation method that can restore a base backup without an upstream leader (`no_leader`).
 
 ### Slots Configuration
 

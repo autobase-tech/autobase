@@ -10,12 +10,7 @@
     name: "{{ timescaledb_package }}"
     state: present
   vars:
-    timescaledb_package: >-
-      {% if pg_version | default(postgresql_version) | int >= 11 %}
-      timescaledb-2-postgresql-{{ pg_version | default(postgresql_version) }}
-      {% else %}
-      timescaledb-postgresql-{{ pg_version | default(postgresql_version) }}
-      {% endif %}
+    timescaledb_package: "timescaledb-2-postgresql-{{ pg_version | default(postgresql_version) }}"
   register: package_status
   until: package_status is success
   delay: 5
@@ -38,8 +33,6 @@
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-11.3
       {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int == 12 %}
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-10.2
-      {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int == 11 %}
-      postgresql-{{ pg_version | default(postgresql_version) }}-citus-10.0
       {% else %}
       citus_{{ pg_version | default(postgresql_version) }}
       {% endif %}
@@ -49,8 +42,7 @@
   retries: 3
   when:
     - enable_citus | default(false) | bool
-    - (ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 11) or
-      (ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int >= 12)
+    - ansible_os_family in ['Debian', 'RedHat']
     - ansible_architecture in ["x86_64", "amd64"] # no arm64 support
   tags: citus
 
@@ -111,8 +103,6 @@
       pgaudit15_{{ pg_version | default(postgresql_version) }}
       {% elif ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int == 12 %}
       pgaudit14_{{ pg_version | default(postgresql_version) }}
-      {% elif ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int == 11 %}
-      pgaudit13_{{ pg_version | default(postgresql_version) }}
       {% endif %}
   register: package_status
   until: package_status is success
@@ -239,8 +229,7 @@
     - (enable_pgvector | default(false)| bool) or
       (enable_pgvectorscale | default(false) | bool) or
       (enable_paradedb | default(false) | bool)
-    - (ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 11) or
-      (ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int >= 12)
+    - ansible_os_family in ['Debian', 'RedHat']
   tags: pgvector
 
 # pgvectorscale - https://github.com/timescale/pgvectorscale

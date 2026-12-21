@@ -18,10 +18,10 @@ options:
     type: list
     elements: str
   state:
-    description: Enable maintenance and drain transactions, or disable maintenance.
+    description: Enable maintenance and drain transactions, disable maintenance, or synchronously reload all routers.
     required: true
     type: str
-    choices: [enabled, disabled]
+    choices: [enabled, disabled, reloaded]
   pgdog_port:
     description: PgDog admin port.
     type: int
@@ -39,9 +39,19 @@ options:
     type: str
     default: postgres
   passfile:
-    description: Path to a libpq password file containing credentials for both services.
-    required: true
+    description: Path to a libpq password file containing credentials for PgDog and PostgreSQL.
     type: path
+  admin_password:
+    description: PgDog admin password when a passfile is unavailable.
+    type: str
+  check_postgres:
+    description: Check PostgreSQL activity on each router address and terminate long-running PostgreSQL sessions when needed.
+    type: bool
+    default: true
+  resume_on_failure:
+    description: Attempt to resume traffic when entering maintenance or draining fails.
+    type: bool
+    default: true
   command_timeout:
     description: Maximum connection and query duration, in seconds, for each command.
     type: int
@@ -147,6 +157,7 @@ class PgDogMaintenance:
     def __init__(self, params):
         self.params = params
         self.servers = list(dict.fromkeys(params['servers']))
+        self.check_postgres = params.get('check_postgres', True)
         self.cancelled = threading.Event()
         self.changed = False
         self.activity = {}
@@ -179,6 +190,7 @@ class PgDogMaintenance:
             port=self.params['pgdog_port'] if admin else self.params['postgres_port'],
             user=self.params['admin_user'] if admin else self.params['postgres_user'],
             dbname='admin' if admin else 'postgres', application_name='autobase_pgdog_maintenance',
+            password=self.params.get('admin_password') if admin else None,
         )
         try:
             self.wait(connection, deadline, cancellable)
@@ -228,6 +240,8 @@ class PgDogMaintenance:
         # Client 'waiting' includes both maintenance and checkout waits. Only the latter must drain.
         pools = self.query(server, 'SHOW POOLS', columns=('cl_waiting',))
         waiting = sum(activity_count(row['cl_waiting']) for row in pools)
+        if not self.check_postgres:
+            return dict(clients=client_count, waiting=waiting, postgres=0)
         postgres = self.query(server, ACTIVE_QUERY, admin=False, columns=('active',))
         if len(postgres) != 1:
             raise MaintenanceError("Expected one PostgreSQL activity count")
@@ -244,6 +258,12 @@ class PgDogMaintenance:
             _, errors = self.batch(self.disable)
             if errors or self.cancelled.is_set():
                 raise MaintenanceError("Could not complete disabling PgDog maintenance", errors)
+            return
+
+        if self.params['state'] == 'reloaded':
+            _, errors = self.batch(lambda server: self.query(server, 'FORCE_RELOAD'))
+            if errors or self.cancelled.is_set():
+                raise MaintenanceError("Could not complete reloading PgDog configuration", errors)
             return
 
         try:
@@ -264,7 +284,7 @@ class PgDogMaintenance:
                 elapsed = time.monotonic() - start
                 if elapsed >= self.params['timeout']:
                     raise MaintenanceError("Client transactions did not drain before the timeout")
-                if elapsed >= self.params['terminate_after']:
+                if self.check_postgres and elapsed >= self.params['terminate_after']:
                     terminated, errors = self.batch(self.terminate)
                     for server, count in terminated.items():
                         self.terminated[server] += count
@@ -272,7 +292,8 @@ class PgDogMaintenance:
                         raise MaintenanceError("Could not terminate PostgreSQL sessions", errors)
                 self.cancelled.wait(1)
         except Exception:
-            _, self.cleanup_errors = self.batch(self.disable)
+            if self.params.get('resume_on_failure', True):
+                _, self.cleanup_errors = self.batch(self.disable)
             raise
 
 
@@ -280,12 +301,15 @@ def main():
     module = AnsibleModule(
         argument_spec=dict(
             servers=dict(type='list', elements='str', required=True),
-            state=dict(type='str', choices=['enabled', 'disabled'], required=True),
+            state=dict(type='str', choices=['enabled', 'disabled', 'reloaded'], required=True),
             pgdog_port=dict(type='int', default=6432),
             admin_user=dict(type='str', default='admin'),
             postgres_port=dict(type='int', default=5432),
             postgres_user=dict(type='str', default='postgres'),
-            passfile=dict(type='path', required=True),
+            passfile=dict(type='path'),
+            admin_password=dict(type='str', no_log=True),
+            check_postgres=dict(type='bool', default=True),
+            resume_on_failure=dict(type='bool', default=True),
             command_timeout=dict(type='int', default=5),
             terminate_after=dict(type='int', default=30),
             timeout=dict(type='int', default=60),
@@ -293,6 +317,7 @@ def main():
             resume_retries=dict(type='int', default=3),
             resume_delay=dict(type='int', default=2),
         ),
+        required_one_of=[('passfile', 'admin_password')],
         supports_check_mode=True,
     )
     params = module.params

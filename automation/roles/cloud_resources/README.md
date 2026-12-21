@@ -8,6 +8,8 @@ Provision the PostgreSQL cluster infrastructure in public clouds (AWS, GCP, Azur
 - Optionally create object storage for backups (S3/GCS/Azure Blob/Spaces/Hetzner Object Storage)
 - Generate in-memory inventory (postgres_cluster, master/replica, etcd_cluster/consul_instances).
 
+New PostgreSQL VMs default to their cloud server names when those names are valid hostname labels. An explicit inventory `hostname` takes precedence. Existing VMs retain their system hostnames so their Patroni and DCS member names are preserved.
+
 ## Requirements
 
 - Collections on control host:
@@ -36,8 +38,10 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | cloud_provider_tags | dict | Managed: autobase | Custom tags for supported resources; see [Custom resource tags](#custom-resource-tags). |
 | cloud_backup_provider_tags | dict | cloud_provider_tags | Tags for backup storage resources. An explicit dictionary replaces the inherited tags. |
 | state | string | present | present to create, absent to delete |
-| server_count | int | 3 | Number of servers in the cluster |
-| server_name | string | {{ patroni_cluster_name }}-pgnode | Will be automatically named with suffixes 01, 02, 03, etc. |
+| server_count | int | `3` | Number of servers per shard with automatic placement. |
+| shards_count | int | `1` | Set above `1` for automatic shard placement with PgDog |
+| server_shards | dict | `{}` | Complete map of VM names to their shard IDs and bootstrap roles. Takes precedence over automatic placement |
+| server_name | string | `cluster_name` with automatic sharding, otherwise `{{ cluster_name }}-pgnode` | Prefix for generated VM names |
 | server_type | string | "" | Instance/VM size (required) |
 | server_image | string | "" | OS image. For Azure, use variables 'azure_vm_image_offer', 'azure_vm_image_publisher', 'azure_vm_image_sku', 'azure_vm_image_version' instead of 'server_image' variable |
 | server_location | string | "" | Region/zone (required) |
@@ -72,7 +76,7 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | cloud_backup_bucket_name | string | Generated bucket name | Optional common name for S3, GCS, Spaces and Hetzner buckets. Provider-specific names override it. |
 | cloud_backup_azure_account_name | string | Generated Azure Storage Account name | Optional common Azure account name. `azure_blob_storage_account_name` overrides it. |
 | aws_s3_bucket_create | bool | true | Create S3 bucket (if 'pgbackrest_install' or 'wal_g_install' is 'true') |
-| aws_s3_bucket_name | string | {{ patroni_cluster_name }}-backup | Bucket name |
+| aws_s3_bucket_name | string | {{ cluster_name }}-backup | Bucket name |
 | aws_s3_bucket_region | string | {{ server_location }} | Bucket region |
 | aws_s3_bucket_object_lock_enabled | bool | false | Enable S3 Object Lock |
 | aws_s3_bucket_encryption | string | AES256 | Server-side encryption ("AES256","aws:kms") |
@@ -80,15 +84,15 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | aws_s3_bucket_ignore_public_acls | bool | true | IgnorePublicAcls |
 | aws_s3_bucket_absent | bool | false | Allow delete bucket on state=absent |
 | gcp_bucket_create | bool | true | Create GCS bucket (if 'pgbackrest_install' or 'wal_g_install' is 'true') |
-| gcp_bucket_name | string | {{ patroni_cluster_name }}-backup | Storage bucket name |
+| gcp_bucket_name | string | {{ cluster_name }}-backup | Storage bucket name |
 | gcp_bucket_storage_class | string | MULTI_REGIONAL | Storage bucket class |
 | gcp_bucket_default_object_acl | string | projectPrivate | Default object ACL |
 | gcp_bucket_absent | bool | false | Allow delete bucket on state=absent |
 | azure_blob_storage_create | bool | true | Create Azure Blob container (if 'pgbackrest_install' or 'wal_g_install' is 'true') |
 | azure_backup_location | string | {{ server_location }} | Azure region for backup storage. Can differ from the server region. |
-| azure_blob_storage_name | string | {{ patroni_cluster_name }}-backup | Name of a blob container within the storage account |
+| azure_blob_storage_name | string | {{ cluster_name }}-backup | Name of a blob container within the storage account |
 | azure_blob_storage_blob_type | string | block | Type of blob object. Values include: block, page |
-| azure_blob_storage_account_name | string | {{ patroni_cluster_name }} | Storage account name. Must be between 3 and 24 characters in length and use numbers and lower-case letters only |
+| azure_blob_storage_account_name | string | {{ cluster_name }} | Storage account name. Must be between 3 and 24 characters in length and use numbers and lower-case letters only |
 | azure_blob_storage_account_type | string | Standard_RAGRS | Type of storage account. Values include: Standard_LRS, Standard_GRS, Standard_RAGRS, Standard_ZRS, Standard_RAGZRS, Standard_GZRS, Premium_LRS, Premium_ZRS |
 | azure_blob_storage_account_kind | string | StorageV2 | The kind of storage. Values include: StorageV2, BlockBlobStorage, FileStorage |
 | azure_blob_storage_account_access_tier | string | Hot | The access tier for blob data in this storage account |
@@ -96,11 +100,11 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | azure_blob_storage_account_allow_blob_public_access | bool | false | Allow anonymous blob access |
 | azure_blob_storage_absent | bool | false | Allow delete Azure Blob Storage on state=absent |
 | digital_ocean_spaces_create | bool | true | Create Spaces bucket (if 'pgbackrest_install' or 'wal_g_install' is 'true') |
-| digital_ocean_spaces_name | string | {{ patroni_cluster_name }}-backup | Spaces name |
+| digital_ocean_spaces_name | string | {{ cluster_name }}-backup | Spaces name |
 | digital_ocean_spaces_region | string | nyc3 | Spaces region |
 | digital_ocean_spaces_absent | bool | false | Allow delete Spaces on state=absent |
 | hetzner_object_storage_create | bool | true | Create Hetzner Object Storage (if 'pgbackrest_install' or 'wal_g_install' is 'true') |
-| hetzner_object_storage_name | string | {{ patroni_cluster_name }}-backup | Bucket name |
+| hetzner_object_storage_name | string | {{ cluster_name }}-backup | Bucket name |
 | hetzner_object_storage_region | string | {{ server_location }} | Region |
 | hetzner_object_storage_endpoint | string | https://{{ hetzner_object_storage_region }}.your-objectstorage.com | S3 endpoint |
 | hetzner_object_storage_access_key | string | "" | Object Storage ACCESS KEY (required) |
@@ -115,7 +119,7 @@ For a new backup storage, set a persistent, globally unique `cloud_backup_storag
 
 ```yaml
 # group_vars/all.yml, or all.vars in inventory
-patroni_cluster_name: postgres-cluster-01
+cluster_name: postgres-cluster-01
 cloud_backup_storage_id: "8bc4111e-8a6d-4b1a-a3db-1ab9d2c6e705"
 ```
 
@@ -183,10 +187,60 @@ The suffix reduces accidental collisions but does not guarantee that a name is a
 | Azure | azure_vm_image_sku | string | "" | Image SKU. |
 | Azure | azure_vm_image_version | string | "" | Image version. |
 | Hetzner | hetzner_load_balancer_type | string | lb21 | Load balancer type. |
-| Hetzner | hetzner_placement_group | bool | true | Place cluster servers in one spread placement group, on different physical hosts. Maximum 10 servers. |
+| Hetzner | hetzner_placement_group | bool | true | Place servers in a spread placement group per shard or unsharded cluster. Maximum 10 servers per group. |
 | Hetzner | hcloud_network_name | string | postgres-cluster-network-<zone> | Network name if creating one. |
 | Hetzner | hcloud_network_ip_range | string | 10.0.0.0/16 | Network CIDR. |
 | Hetzner | hcloud_subnetwork_ip_range | string | 10.0.1.0/24 | Subnet CIDR. |
+
+### Shard placement
+
+Use `shards_count` and `server_count` for shards of equal size. The total number of VMs is `shards_count × server_count`. A complete `server_shards` map takes precedence over both settings. Both sharding modes require `pgdog_install: true`.
+
+Both scaling examples start with `orders-db` deployed with `shards_count: 4` and the default `server_count: 3`, for a total of twelve VMs. Each shard has VMs numbered `pg01` through `pg03`. The `pg01` VM bootstraps the shard and the other VMs are replicas.
+
+#### Automatic placement with `server_count`
+
+Set `server_count: 4` to add one VM ending in `pg04` to each shard, bringing the cluster to sixteen VMs.
+
+```yaml
+cluster_name: orders-db
+pgdog_install: true
+shards_count: 4
+server_count: 4
+```
+
+#### Explicit placement with `server_shards`
+
+Append `orders-db-shard2-pg04` to place a thirteenth VM in shard `2`. Autobase takes the VM names, shard assignments and bootstrap roles from `server_shards`. Preserve existing names, assignments, and entry order when adding a VM. To manage already provisioned VMs, use their current names as the keys.
+
+Autobase records the shard ID and shard count in cloud metadata and verifies them before provisioning more VMs or changing load balancers. For a deployment created before this metadata was written, Autobase can verify the original generated VM names. For custom names, verify the installed shard assignment and set the `autobase-shard` tag or label to `<id>-of-<count>` on each existing VM. On DigitalOcean, use the tag `autobase-shard:<id>-of-<count>`.
+
+```yaml
+cluster_name: orders-db
+pgdog_install: true
+server_shards:
+  orders-db-shard0-pg01: {shard_id: 0, role: master}
+  orders-db-shard1-pg01: {shard_id: 1, role: master}
+  orders-db-shard2-pg01: {shard_id: 2, role: master}
+  orders-db-shard3-pg01: {shard_id: 3, role: master}
+  orders-db-shard0-pg02: {shard_id: 0, role: replica}
+  orders-db-shard1-pg02: {shard_id: 1, role: replica}
+  orders-db-shard2-pg02: {shard_id: 2, role: replica}
+  orders-db-shard3-pg02: {shard_id: 3, role: replica}
+  orders-db-shard0-pg03: {shard_id: 0, role: replica}
+  orders-db-shard1-pg03: {shard_id: 1, role: replica}
+  orders-db-shard2-pg03: {shard_id: 2, role: replica}
+  orders-db-shard3-pg03: {shard_id: 3, role: replica}
+  orders-db-shard2-pg04: {shard_id: 2, role: replica}
+```
+
+Merge the chosen example into your deployment variables and run the add-node playbook with your existing cloud and SSH settings.
+Use `target_shard=all` when adding replicas across shards. With `target_shard=N`, all planned additions must belong
+to shard `N`. Autobase checks the plan before provisioning VMs or updating the load balancer.
+
+```bash
+ansible-playbook -i inventory.yml vitabaks.autobase.add_node
+```
 
 ### Availability zones
 
@@ -207,11 +261,11 @@ Within that list, zones already used by existing servers take priority; the firs
 Deployment fails if fewer zones are available than requested, including when `server_zones` limits the selection.
 Single-zone placement must be explicitly enabled with `server_zones_count: 1`.
 
-Each server (`<server_name>01`, `<server_name>02`, ...) is placed as follows:
+The role places each VM using the following rules.
 
 1. An existing server keeps its placement, even if `server_placement` requests another zone.
 2. A new server listed in `server_placement` uses that zone, even if it is outside the selected set.
-3. Other new servers use the selected zone with the fewest servers; ties follow the zone order.
+3. Other new servers use the selected zone with the fewest members of the same shard, then the fewest servers overall. Ties follow the zone order. For unsharded clusters, placement uses the overall server count.
 
 Existing Azure VMs created without a zone keep their regional placement. Their actual zone is unknown.
 To change an existing server's placement, follow [Moving an existing cluster to multiple zones](#moving-an-existing-cluster-to-multiple-zones).
@@ -284,7 +338,8 @@ For example, 4 DCS members distributed 2/1/1 lose quorum if the zone with 2 memb
 The role rejects an unsafe placement for a new multi-zone cluster and warns when scaling or changing an existing cluster.
 This validation is skipped for single-zone placement and a dedicated DCS (`dcs_exists: true`).
 If a DCS member is an Azure regional VM without a known zone, the role warns that zone-failure tolerance cannot be verified.
-In a cluster with more than 7 database servers, a replacement is ordered after the existing servers and does not become a DCS member.
+When scaling a cluster with more than 7 database servers, new servers join etcd only if it has fewer than 7 members, for example after a member was removed.
+With Consul, the server role is still assigned to the first 7 servers.
 
 For production, a dedicated etcd cluster with one member in each of 3 zones (`dcs_exists: true` and `patroni_etcd_hosts`)
 keeps DCS quorum independent of database server count and placement.
@@ -312,7 +367,7 @@ resolve the NLB IP address in their own zone, if it has a healthy target.
 
 ##### PgDog load balancing
 
-With `pgdog_install: true`, each provider creates one load balancer named after `patroni_cluster_name`, without a `-primary` suffix.
+With `pgdog_install: true`, each provider creates one load balancer named after `cluster_name`, without a `-primary` suffix.
 All PgDog instances are targets. Health checks use TCP on `pgdog_listen_port`; replica load balancer flags are ignored.
 Connection info contains one address and port. Existing load balancers with role suffixes are not automatically removed when switching to PgDog.
 Deletion uses the same endpoint list as creation. Keep the pooler and load balancer settings unchanged when deleting a cluster to include all its endpoints.
@@ -335,6 +390,35 @@ Migrate these frontends separately before relying on them during a zone failure;
 Changing `database_public_access` for an existing load balancer also requires a separate frontend migration.
 A Standard public IP without explicit zones may already be zone redundant and does not trigger this warning.
 
+#### Delete a replica and its VM
+
+By default, `remove_node.yml` removes a node from the PostgreSQL cluster and keeps its VM. Set `remove_vm=true` to also
+delete the VM, its system and data disks, its network interface and its public IP address:
+
+```bash
+ansible-playbook -i inventory vitabaks.autobase.remove_node \
+  -e node_to_remove=10.0.0.3 -e remove_vm=true \
+  -e cloud_provider=aws -e server_location=eu-central-1 -e cluster_name=postgres-cluster-01
+```
+
+- Use the same cloud credentials, `cloud_provider`, `server_location` and `cluster_name` as for `add_node.yml`.
+- The VM is found by its name, cluster tag and IP address before the cluster is changed. If it cannot be identified, or another
+  cluster has a VM with the same name, the playbook stops.
+- Prefer the cloud VM name as the inventory hostname, with the IP in `ansible_host`. If the inventory uses the IP as the
+  host key, set the host's `hostname` variable to the cloud VM name.
+- A node whose inventory key is an IP address requires `hostname`. Without it, the playbook stops before
+  changing the cluster and reports any VM of the cluster using that IP. For GCP and Azure it checks the private IP.
+  Verify the VM name before setting `hostname`, since another replica can reuse the address.
+- For a reachable node, the playbook compares this name (`hostname`, or the inventory key if it is not set) with the short
+  hostname reported over SSH and stops before changing the cluster if they differ. Use the VM name without a domain.
+- The VM is deleted only after the node has left the cluster.
+- GCP deletes disks configured for auto-delete with the VM. Azure deletes attached disks through the VM deletion module.
+  Any disks left behind in GCP or Azure require separate cleanup.
+- An unavailable or already deleted VM is supported. To remove a node whose VM is already deleted, set `hostname` to the VM name
+  and specify the IP address of the node: otherwise the playbook stops, because the VM may exist under another name.
+- The VM of an unavailable node is deleted only if another node is the Patroni leader.
+- If deletion fails, run the same command again.
+
 #### Moving an existing cluster to multiple zones
 
 Configure the target zones with `server_zones_count`, optionally `server_zones` and `server_placement`, while keeping the existing cluster network:
@@ -345,22 +429,41 @@ Configure the target zones with `server_zones_count`, optionally `server_zones` 
 
 Replace replicas one at a time:
 
-1. Remove a replica using `remove_node.yml`, delete its cloud VM and wait for deletion to finish (`terminated` for EC2).
-2. Add it again using `add_node.yml` with the same desired `server_count`. The role applies the new placement and updates the load balancers.
+1. Remove a replica and its VM using `remove_node.yml` with `remove_vm=true` (see [Delete a replica and its VM](#delete-a-replica-and-its-vm)).
+2. Add it again using `add_node.yml` with the same VM layout. The role applies the new placement and updates the load balancers.
 3. Repeat for the remaining replicas. Switch over to a replica before replacing the primary.
+
+For a sharded cluster, run steps 1 and 2 with `target_shard` set to the VM's shard. With automatic placement
+(`shards_count` and `server_count`), the first VM of each shard (`pg01`) is always that shard's bootstrap VM, and
+`add_node.yml` does not re-create bootstrap VMs, even after a switchover. To replace one, first switch over in
+that shard. Then switch to an explicit `server_shards` map that lists every existing VM with its current name,
+shard and order, and give `role: master` to a remaining member of that shard and `role: replica` to the VM being
+replaced, for example:
+
+```yaml
+server_shards:
+  orders-db-shard0-pg01: {shard_id: 0, role: master}
+  orders-db-shard1-pg01: {shard_id: 1, role: replica} # being replaced
+  orders-db-shard0-pg02: {shard_id: 0, role: replica}
+  orders-db-shard1-pg02: {shard_id: 1, role: master}
+  orders-db-shard0-pg03: {shard_id: 0, role: replica}
+  orders-db-shard1-pg03: {shard_id: 1, role: replica}
+```
+
+Keep using this map for later cloud operations on the cluster.
 
 ### Hetzner placement groups
 
-By default, all Hetzner cluster servers are assigned to a `spread` placement group named `<patroni_cluster_name>-<server_location>`.
-The group is reused when scaling the cluster and deleted after the servers when `state: absent`.
-Hetzner guarantees that servers in the group run on different physical hosts; this does not provide availability-zone isolation.
+In new deployments, each shard gets a `spread` placement group named `<cluster_name>-<server_location>-shard<shard_id>` by default.
+An unsharded cluster uses one group named `<cluster_name>-<server_location>`.
+Autobase reuses these groups when adding replicas and deletes them after the servers when `state: absent`.
+Hetzner places members of the same group on different physical hosts. VMs from different groups can share a host, and a location outage can affect multiple groups.
 See the [Hetzner placement group FAQ](https://docs.hetzner.com/cloud/placement-groups/faq/).
 
-A spread group supports at most 10 servers. When `hetzner_placement_group` is enabled, deployment fails if `server_count` exceeds this limit.
-Set `hetzner_placement_group: false` to skip placement group management during provisioning, without guaranteed host separation.
-This setting leaves existing server placement unchanged; cluster deletion still removes the managed group.
+A spread group supports up to 10 servers, with up to 50 placement groups per Hetzner project. Four shards with three VMs each use four groups. See [Hetzner's placement group limits](https://docs.hetzner.com/cloud/placement-groups/overview/#limits).
+Set `hetzner_placement_group: false` to provision new VMs without a group. Existing VMs keep their placement, and cluster deletion still removes the managed groups.
 
-For example, to grow a cluster from 10 to 11 servers:
+For example, to grow an unsharded cluster from 10 to 11 servers:
 
 ```yaml
 server_count: 11
@@ -372,8 +475,6 @@ Keep the setting disabled on subsequent runs while the cluster exceeds 10 server
 
 Existing servers outside the group must be powered off before they can be added.
 The role fails if any such server is running and never forces a shutdown or moves a running node between groups.
-For an existing cluster, migrate nodes individually during maintenance using Hetzner's controls, preserving a healthy primary and DCS quorum,
-then rerun provisioning once all existing nodes belong to the group. Alternatively, disable the feature to retain their current placement.
 
 ## Custom resource tags
 
@@ -389,22 +490,31 @@ cloud_backup_provider_tags: # Optional; inherits cloud_provider_tags when omitte
   Purpose: backup
 ```
 
-Custom tags are applied when servers are created. Existing servers retain their tags when `cloud_provider_tags` changes.
-Other resources managed by create-or-update tasks, such as networks, firewalls, NICs and load balancers, may have their tags reconciled on later runs.
-AWS Spot instances are an exception: the Spot request creates the EC2 instance, so the instance can only be named and tagged afterward with the modules currently used by this role.
+Autobase applies these tags when it creates resources and adds its own `Cluster` tag (the `cluster` label on GCP, the cluster name as a tag on DigitalOcean).
+Autobase's `Name` (EC2 instances) and `Cluster` values take precedence over conflicting custom values.
 
-Autobase's `Name` (EC2 instances) and `Cluster` (`cluster` for GCP) values take precedence over conflicting custom values.
-For GCP, Autobase converts label keys and values to lowercase before applying them to VM instances and backup buckets.
-GCP requires label keys and values to use lowercase letters, numbers, underscores or hyphens. Keys must start with a lowercase letter.
-The DigitalOcean cluster tag and GCP network tags remain unchanged because firewalls and load balancers use them to select servers.
-Use strings for all keys and values (quote numeric values), and follow the selected provider's naming and count limits.
-When backup storage uses a different provider, inherited tags must also satisfy that provider's restrictions.
+To apply a change of `cloud_provider_tags` to an existing cluster, run `cloud_resources.yml` again with `state: present` and the same cluster variables:
+
+- Servers and their disks are retagged only if they already belong to the cluster: EC2 instances and EBS volumes with the `Cluster` tag, Azure VMs (the role fails on an existing VM of another cluster) with their OS and data disks, GCP VMs with the `cluster` label with their system and data disks, the GCS backup bucket with the `cluster` label, Hetzner servers with the `Cluster` label, and Droplets with the cluster tag. Servers and disks that do not belong to the cluster are never tagged.
+- On these resources, keys are added and values updated; a key removed from `cloud_provider_tags` stays. On DigitalOcean, a changed value adds a new `key:value` tag and the previous one stays.
+- When a label value of the GCS backup bucket changes, `gcp_storage_bucket` replaces the bucket labels as a whole: keys removed from the tags and labels set by others are removed.
+- The shard identity tag (`autobase-shard`) is written only when a server is created; on existing servers it is only verified.
+- Other resources managed by create-or-update tasks, such as networks, firewalls, NICs, volumes and load balancers, are updated by their modules: AWS and Azure add and update tags, Hetzner replaces the labels as a whole.
+- AWS Spot instances are named and tagged after the Spot request creates them. Their EBS volumes and ENIs are not tagged.
+
+Tag rules:
+
+- Use strings for all keys and values (quote numeric values), and follow the selected provider's naming and count limits.
+- GCP requires label keys and values to use lowercase letters, numbers, underscores or hyphens, and keys to start with a lowercase letter. Autobase converts keys and values to lowercase before applying them as GCP labels.
+- DigitalOcean tags are `key:value` strings, so custom keys cannot contain `:`.
+- The DigitalOcean cluster tag and GCP network tags remain unchanged because firewalls and load balancers use them to select servers.
+- When backup storage uses a different provider, inherited tags must also satisfy that provider's restrictions.
 
 | Provider | Resources tagged by this role | Exceptions |
 |----------|-------------------------------|------------|
 | AWS | SSH keys created by the role, security groups, EC2 instances, Spot requests, EBS volumes created with regular EC2 instances, NLB, NLB target groups, S3 buckets | ENIs are not tagged. EBS volumes attached to Spot instances may remain untagged. Existing VPCs/subnets and service-managed load balancer child resources are not modified. |
-| GCP | VM instances and GCS buckets | System and data disks are not labeled. The Ansible modules used for global static load balancer IP addresses, forwarding rules, backend services, health checks, proxies, unmanaged instance groups and VPC firewall rules do not expose labels. Existing networks/subnets are not modified. |
-| Azure | Resource groups, VNets created by the role, public IPs, security groups, NICs, VMs, load balancers and backup storage accounts | OS and data managed disks are not tagged. Subnets, load balancer child configurations and Blob containers do not support resource tags. Tags on a resource group are not inherited automatically. |
+| GCP | VM instances, system and data disks, GCS buckets | The Ansible modules used for global static load balancer IP addresses, forwarding rules, backend services, health checks, proxies, unmanaged instance groups and VPC firewall rules do not expose labels. Existing networks/subnets are not modified. |
+| Azure | Resource groups, VNets created by the role, public IPs, security groups, NICs, VMs, OS and data managed disks, load balancers and backup storage accounts | Subnets, load balancer child configurations and Blob containers do not support resource tags. Tags on a resource group are not inherited automatically. |
 | DigitalOcean | Droplets | Data volumes cannot be tagged through the collection module. VPCs, SSH keys, firewalls, load balancers and Spaces buckets do not support resource tagging. Root disks and public IPs belong to the Droplet. |
 | Hetzner Cloud | SSH keys created by the role, networks created by the role, firewalls, servers, volumes and load balancers | Primary IPs are not labeled. Subnetworks and load balancer services/targets are child configurations without labels. Root disks belong to the server. Object Storage bucket tagging is unsupported. |
 

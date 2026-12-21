@@ -5,7 +5,7 @@
   vitabaks.autobase.pgdog_maintenance:
     servers: >-
       {% set servers = [] -%}
-      {% for host in groups['primary'] + groups.get('secondary', []) -%}
+      {% for host in pgdog_maintenance_hosts -%}
       {% set _ = servers.append(hostvars[host]['patroni_bind_address'] | default(hostvars[host]['bind_address'], true)) -%}
       {% endfor -%}
       {{ servers }}
@@ -18,9 +18,13 @@
     terminate_after: "{{ pg_pool_pause_terminate_after }}"
     timeout: "{{ pg_pool_pause_stop_after }}"
     query_age_threshold: "{{ pg_slow_active_query_treshold_to_terminate }}"
+  vars:
+    pgdog_maintenance_hosts: >-
+      {{ groups['postgres_cluster'] if autobase_shards is defined
+         else groups['primary'] + groups.get('secondary', []) }}
   register: pgdog_pool_pause_result
   ignore_errors: true
-  when: inventory_hostname in groups['primary']
+  when: inventory_hostname == groups['primary'][0]
 
 # Stop, if it was not possible to hold the client queries
 - block:

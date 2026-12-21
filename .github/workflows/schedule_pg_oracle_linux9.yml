@@ -26,8 +26,9 @@ jobs:
         run: make bootstrap-dev
 
       - name: Run Molecule tests
-        run: make molecule-test
+        run: make molecule-test-scenario
         env:
+          MOLECULE_SCENARIO: unsharded # shards need PgDog, which needs glibc 2.39 or newer
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
           IMAGE_DISTRO: oraclelinux9

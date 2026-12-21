@@ -21,6 +21,11 @@
         cluster_scaling: true
       tags: always
 
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+  vars:
+    shard_identity_require_reachable: true # rewrites configuration on all shard members
+
 - name: vitabaks.autobase.add_node | Prepare and perform pre-checks
   hosts: postgres_cluster:etcd_cluster:consul_instances:balancers
   become: true
@@ -55,7 +60,7 @@
           }}
         new_etcd_nodes: >-
           {{
-            (groups['etcd_cluster'] | default([]))
+            (groups.get('etcd_cluster', []) if not (dcs_exists | default(false) | bool) else [])
             | map('extract', hostvars)
             | selectattr('new_node', 'defined')
             | selectattr('new_node')
@@ -80,6 +85,14 @@
             | map(attribute='inventory_hostname')
             | list
           }}
+      tags: always
+
+    - name: Check that new PostgreSQL nodes are replicas of a selected shard
+      ansible.builtin.assert:
+        that:
+          - new_postgres_nodes | difference(autobase_shards.selected) | length == 0
+          - new_postgres_nodes | intersect(groups.get('master', [])) | length == 0
+      when: autobase_shards.explicit
       tags: always
 
     # Stop, if no nodes found with new_node variable
@@ -301,6 +314,10 @@
   vars:
     cluster_scaling: true
     tls_source_host: "{{ groups['postgres_cluster'] | difference(new_postgres_nodes | default([])) | first }}"
+  pre_tasks:
+    - name: Load cluster defaults
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.common
   tasks:
     - name: Generate Postgres TLS certificate
       ansible.builtin.include_role:
@@ -315,6 +332,12 @@
         name: vitabaks.autobase.tls_certificate
         tasks_from: copy
       when: tls_cert_generate | default(true) | bool
+
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      tags: always
 
 - name: vitabaks.autobase.add_node | Add new PostgreSQL replica to the cluster
   hosts: new_replica
@@ -340,10 +363,14 @@
     - role: vitabaks.autobase.pgpass
 
     - role: vitabaks.autobase.patroni
+      vars:
+        shard_identity_record: true # right before the Patroni configuration is written
 
     - role: vitabaks.autobase.vip_manager
-      when: not with_haproxy_load_balancing | default(false) | bool and
-        (cluster_vip is defined and cluster_vip | length > 0)
+      when:
+        - not pgdog_install | bool
+        - not with_haproxy_load_balancing | bool
+        - cluster_vip | length > 0
 
     - role: vitabaks.autobase.postgresql_index_maintenance
 
@@ -375,7 +402,7 @@
       when: pgdog_install | default(false) | bool
       tags: pgdog, pgdog_conf
 
-    # Autobase Console uses this output to register newly added servers.
+    # Console registers new servers and saves DCS membership from all cloud shard members.
     - name: System info
       ansible.builtin.debug:
         msg:
@@ -383,6 +410,10 @@
           server_location: "{{ server_location | default(omit) }}"
           server_zone: "{{ server_zone | default(omit) }}"
           ip_address: "{{ bind_address | default('N/A') }}"
+          shard_id: "{{ shard_id | default(omit) }}"
+          patroni_scope: "{{ patroni_scope if shard_id is defined else omit }}"
+          etcd_member: "{{ ('etcd_cluster' in group_names) if shard_id is defined and 'postgres_cluster' in group_names else omit }}"
+          consul_role: "{{ consul_node_role | default('') if shard_id is defined and 'consul_instances' in group_names else omit }}"
           os: "{{ ansible_distribution | default('N/A') }} {{ ansible_distribution_version | default('N/A') }}"
           kernel: "{{ ansible_kernel | default('N/A') }}"
           cpu:
@@ -402,7 +433,7 @@
           architecture: "{{ ansible_architecture | default('N/A') }}"
           virtualization_type: "{{ ansible_virtualization_type | default('N/A') }}"
           product_name: "{{ ansible_product_name | default('N/A') }}"
-      when: new_node | default(false) | bool
+      when: new_node | default(false) | bool or (shard_id is defined and cloud_provider | default('') | length > 0)
       tags: always
   roles:
     # finish (info)

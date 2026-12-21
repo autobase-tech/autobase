@@ -14,16 +14,12 @@
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
       when: pg_replication_database == "all"
 
-    - name: "Set variable: pg_replication_database"
-      ansible.builtin.set_fact:
-        pg_replication_database: "{{ datname_result.stdout_lines | default([]) }}"
-      when: pg_replication_database == "all"
-
     - name: "Set variable: source_databases"
       ansible.builtin.set_fact:
         source_databases: >-
           {{
             (
+              datname_result.stdout_lines if pg_replication_database == 'all' else
               pg_replication_database
               if pg_replication_database is sequence and pg_replication_database is not string
               else (pg_replication_database | default('', true) | string).split(',')

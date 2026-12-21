@@ -6,33 +6,34 @@
       {{ patroni_restapi_port | default('8008') }}/leader"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_leader_result
   environment:
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
   changed_when: false
   check_mode: false
 
-# Wait for sync standby to be available when synchronous_mode is enabled
-# This prevents "can not find sync_standby" error during switchover.
 # After nosync: false is restored, it may take time for PostgreSQL to re-establish
-# the replica as a synchronous standby. We wait up to 5 minutes (60 retries x 5 seconds).
-# The /sync endpoint returns HTTP 200 only when a node is a synchronous standby.
+# the replica as a synchronous or quorum standby. Wait up to 5 minutes per replica.
 - name: Wait for synchronous standby to be available
   ansible.builtin.uri:
     url: >-
       {{ patroni_restapi_protocol | default('https') }}://{{ hostvars[replica].patroni_restapi_connect_addr
         | default(hostvars[replica].patroni_bind_address
         | default(hostvars[replica].bind_address, true),true) }}:{{ patroni_restapi_port
-        | default('8008') }}/sync
+        | default('8008') }}/{{ 'quorum' if patroni_switchover_quorum_mode else 'sync' }}
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_sync_check
   changed_when: false
   failed_when: false
   check_mode: false
   environment:
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
-  loop: "{{ groups.get('secondary', []) }}"
+  loop: "{{ patroni_shard_replicas }}"
   loop_control:
     loop_var: replica
     label: "{{ replica }}"
@@ -40,8 +41,10 @@
   until: (patroni_sync_check.status | default(0)) == 200
   retries: 60
   delay: 5
+  vars:
+    patroni_switchover_quorum_mode: "{{ synchronous_mode | default(false) | string | lower == 'quorum' }}"
   when:
-    - synchronous_mode | default(false) | bool
+    - patroni_switchover_quorum_mode or synchronous_mode | default(false, true) | bool
     - patroni_leader_result.status | default(0) == 200
 
 - name: Execute CHECKPOINT before switchover
@@ -58,7 +61,7 @@
   become: true
   become_user: postgres
   ansible.builtin.command: >-
-    patronictl -c /etc/patroni/patroni.yml switchover {{ patroni_cluster_name }}
+    patronictl -c /etc/patroni/patroni.yml switchover {{ patroni_scope }}
     {{ '--candidate ' ~ patroni_switchover_candidate_name
       if patroni_switchover_candidate_name | default('') | length > 0 else '' }} --force
   register: patronictl_switchover_result
@@ -76,6 +79,8 @@
           {{ patroni_restapi_port | default('8008') }}/leader"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_leader_recheck
       changed_when: false
       environment:
@@ -86,7 +91,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        patronictl -c /etc/patroni/patroni.yml switchover {{ patroni_cluster_name }}
+        patronictl -c /etc/patroni/patroni.yml switchover {{ patroni_scope }}
         {{ '--candidate ' ~ patroni_switchover_candidate_name
           if patroni_switchover_candidate_name | default('') | length > 0 else '' }} --force
       register: patronictl_switchover_retry_result
@@ -105,6 +110,8 @@
       {{ patroni_restapi_port | default('8008') }}/replica"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_replica_result
   until: patroni_replica_result.status == 200
   retries: 300

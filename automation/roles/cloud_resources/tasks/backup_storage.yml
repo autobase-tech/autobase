@@ -1,6 +1,12 @@
 ---
 - name: Manage GCP backup storage
   when: cloud_backup_provider | default(cloud_provider) | lower == 'gcp'
+  vars:
+    gcp_bucket_labels: >-
+      {{
+        dict(cloud_backup_provider_tags.keys() | map('lower') | zip(cloud_backup_provider_tags.values() | map('lower')))
+        | combine({'cluster': cluster_name | lower})
+      }}
   block:
     - name: Lookup the GCP_SERVICE_ACCOUNT_CONTENTS environmental variable
       ansible.builtin.set_fact:
@@ -48,14 +54,25 @@
         storage_class: "{{ gcp_bucket_storage_class }}"
         predefined_default_object_acl: "{{ gcp_bucket_default_object_acl }}"
         state: present
-        labels: >-
-          {{
-            dict(cloud_backup_provider_tags.keys() | map('lower') | zip(cloud_backup_provider_tags.values() | map('lower')))
-            | combine({'cluster': patroni_cluster_name | lower})
-          }}
+        labels: "{{ gcp_bucket_labels }}"
+      register: gcp_bucket_result
       when:
         - state == 'present'
         - gcp_bucket_create | bool
+
+    # gcp_storage_bucket never adds a new label key to an existing bucket.
+    # Add and update the labels of this cluster's bucket (the one with its 'cluster' label); other labels are kept.
+    - name: "GCP: Ensure labels of bucket '{{ gcp_bucket_name | default('') }}'"
+      vitabaks.autobase.gcp_labels:
+        auth_kind: "serviceaccount"
+        service_account_contents: "{{ gcp_service_account_contents }}"
+        resource_type: bucket
+        name: "{{ gcp_bucket_name }}"
+        labels: "{{ gcp_bucket_labels }}"
+      when:
+        - state == 'present'
+        - gcp_bucket_create | bool
+        - (gcp_bucket_result.labels | default({})).get('cluster') == cluster_name | lower
 
     - name: "GCP: Delete bucket '{{ gcp_bucket_name | default('') }}'"
       google.cloud.gcp_storage_bucket:
@@ -94,7 +111,7 @@
           block_public_acls: "{{ aws_s3_bucket_block_public_acls }}"
           ignore_public_acls: "{{ aws_s3_bucket_ignore_public_acls }}"
         state: present
-        tags: "{{ cloud_backup_provider_tags | combine({'Cluster': patroni_cluster_name}) }}"
+        tags: "{{ cloud_backup_provider_tags | combine({'Cluster': cluster_name}) }}"
         purge_tags: false
       when:
         - state == 'present'
@@ -126,7 +143,7 @@
           azure.azcollection.azure_rm_resourcegroup:
             name: "{{ azure_resource_group | default('postgres-cluster-resource-group' ~ '-' ~ azure_backup_location) }}"
             location: "{{ azure_backup_location }}"
-            tags: "{{ cloud_backup_provider_tags | combine({'Cluster': patroni_cluster_name}) }}"
+            tags: "{{ cloud_backup_provider_tags | combine({'Cluster': cluster_name}) }}"
             append_tags: true
 
         - name: "Azure: Create Storage Account '{{ azure_blob_storage_account_name | default('') }}'"
@@ -139,7 +156,7 @@
             public_network_access: "{{ azure_blob_storage_account_public_network_access }}"
             allow_blob_public_access: "{{ azure_blob_storage_account_allow_blob_public_access }}"
             state: present
-            tags: "{{ cloud_backup_provider_tags | combine({'Cluster': patroni_cluster_name}) }}"
+            tags: "{{ cloud_backup_provider_tags | combine({'Cluster': cluster_name}) }}"
             append_tags: true
 
         - name: "Azure: Create Blob Storage container '{{ azure_blob_storage_name | default('') }}'"

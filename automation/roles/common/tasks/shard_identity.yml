@@ -1,0 +1,89 @@
+---
+# Verify /etc/autobase-shard.json against the inventory. The identity pins a host to its shard, which determines
+# the Patroni scope, the PgDog routing, the backup namespaces (pgBackRest stanza, WAL-G prefix, pg_probackup instance)
+# and the replicas that pg_upgrade copies from a shard's primary.
+#
+# shard_topology.yml runs this for every playbook that imports it, in a play without any_errors_fatal and with
+# shard_identity_ignore_unreachable: as before sharding, an unreachable node is left to the following plays.
+# - shard_identity_require_reachable: every member of a sharded cluster must be reachable
+#   (deploy_pgcluster, add_node, config_pgcluster and restore_pgcluster rewrite configuration on all of them).
+# - shard_identity_record: also record the identity of a new member of an explicitly sharded cluster.
+#   The patroni role does this right before the Patroni configuration is written.
+
+- name: Look for the installed shard identity
+  become: true
+  ansible.builtin.stat:
+    path: /etc/autobase-shard.json
+  register: shard_identity_file
+  ignore_errors: true # The fatal block below handles failures separately from unreachable nodes.
+  ignore_unreachable: "{{ shard_identity_ignore_unreachable | default(false) | bool }}"
+
+- name: Verify the shard identity of the PostgreSQL node
+  any_errors_fatal: true # a failed check stops the run, even in a play that tolerates unreachable nodes
+  vars:
+    expected_shard_identity:
+      cluster: "{{ cluster_name }}"
+      # Keep the existing on-disk label format when moving an inventory to numeric IDs.
+      shard: "shard{{ shard_id | default('') }}"
+      shards: "{{ autobase_shards.ids | map('string') | map('regex_replace', '^', 'shard') | list }}"
+  block:
+    - name: Stop when the installed shard identity cannot be checked
+      ansible.builtin.fail:
+        msg: >-
+          Could not check the installed shard identity.
+          {{ shard_identity_file.msg | default('No error details were returned.') }}
+      when: shard_identity_file is failed
+
+    - name: Require all members of a sharded cluster to be reachable
+      ansible.builtin.fail:
+        msg: Cannot verify the shard identity of an unreachable node.
+      when:
+        - shard_identity_require_reachable | default(false) | bool
+        - autobase_shards.explicit
+        - shard_identity_file is unreachable
+
+    - name: Verify the shard identity of a reachable node
+      when: shard_identity_file is not unreachable
+      block:
+        - name: Check for an existing Patroni configuration before adopting a node
+          become: true
+          ansible.builtin.stat:
+            path: "{{ patroni_config_file | default('/etc/patroni/patroni.yml') }}"
+          register: existing_patroni_config
+          when: autobase_shards.explicit and not shard_identity_file.stat.exists
+
+        - name: Prevent converting an existing Patroni cluster in place
+          ansible.builtin.fail:
+            msg: Existing Patroni configuration on a node without the requested shard identity.
+          when:
+            - autobase_shards.explicit and not shard_identity_file.stat.exists
+            - existing_patroni_config.stat.exists
+
+        - name: Record the fixed shard set and local membership
+          become: true
+          ansible.builtin.copy:
+            content: "{{ expected_shard_identity | to_json }}\n"
+            dest: /etc/autobase-shard.json
+            owner: root
+            group: root
+            mode: "0644"
+            force: false
+          when:
+            - shard_identity_record | default(false) | bool
+            - autobase_shards.explicit and not shard_identity_file.stat.exists
+
+        - name: Read the installed shard identity
+          become: true
+          ansible.builtin.slurp:
+            src: /etc/autobase-shard.json
+          register: installed_shard_identity
+          when: >-
+            shard_identity_file.stat.exists or
+            (shard_identity_record | default(false) | bool and autobase_shards.explicit and not ansible_check_mode)
+
+        - name: Reject reassignment or changing the set of shards in place
+          ansible.builtin.fail:
+            msg: The configured shard topology differs from the installed cluster. Deploy a new cluster to redistribute data.
+          when:
+            - installed_shard_identity is not skipped
+            - installed_shard_identity.content | b64decode | from_json != expected_shard_identity
