@@ -1,5 +1,6 @@
 ---
-# Make sure that the primary can connect to its replicas over SSH (required for rsync).
+# Make sure that the primary can connect to all cluster nodes over SSH, including itself
+# (required to pause PgBouncer on all nodes, and to upgrade the replicas with rsync).
 # If the access is already configured (enable_ssh_key_based_authentication, pgBackRest, etc.), nothing is changed.
 # Otherwise, the key of the primary is added temporarily and removed after the upgrade, see ssh-keys-cleanup.yml
 
@@ -29,19 +30,21 @@
     - ansible_os_family == "RedHat"
     - "'openssh-clients' not in ansible_facts.packages"
 
-- name: Check SSH key-based access from the primary to the replicas
+- name: Check SSH key-based access from the primary to the cluster nodes
   become: true
   become_user: postgres
   ansible.builtin.command: >-
     ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=10 {{ hostvars[item]['bind_address'] }} true
-  loop: "{{ patroni_shard_replicas }}"
+  loop: "{{ groups['primary'] + groups.get('secondary', []) }}"
   register: upgrade_ssh_access
   changed_when: false
   failed_when: false
-  when: inventory_hostname in patroni_shard_primaries
+  when: inventory_hostname in groups['primary']
 
-- name: Configure temporary SSH key-based access from the primary to the replicas
-  when: hostvars[patroni_shard_primaries[0]].upgrade_ssh_access.results | rejectattr('rc', 'equalto', 0) | list | length > 0
+- name: Configure temporary SSH key-based access from the primary to the cluster nodes
+  when: >-
+    groups['primary'] | map('extract', hostvars, ['upgrade_ssh_access', 'results']) | flatten
+    | rejectattr('rc', 'equalto', 0) | list | length > 0
   block:
     - name: Make sure the SSH key for user "postgres" exists
       ansible.builtin.user:
@@ -53,14 +56,13 @@
       ansible.builtin.slurp:
         src: "~postgres/.ssh/id_rsa.pub"
       register: upgrade_ssh_public_key
-      when: inventory_hostname in patroni_shard_primaries
+      when: inventory_hostname in groups['primary']
 
     # In a marked block, so that only this key is removed after the upgrade
-    - name: Add the temporary SSH key to authorized_keys on the replicas
+    - name: Add the temporary SSH key to authorized_keys
       ansible.builtin.blockinfile:
         path: "~postgres/.ssh/authorized_keys"
         marker: "# {mark} AUTOBASE: TEMPORARY SSH KEY for pg_upgrade"
-        block: "{{ hostvars[patroni_shard_primaries[0]].upgrade_ssh_public_key.content | b64decode }}"
+        block: "{{ groups['primary'] | map('extract', hostvars, ['upgrade_ssh_public_key', 'content']) | map('b64decode') | join }}"
         create: true
         mode: "0600"
-      when: inventory_hostname in patroni_shard_replicas

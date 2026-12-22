@@ -422,7 +422,7 @@
   ansible.builtin.include_tasks: ssh-keys-cleanup.yml
   when:
     - "'pre-checks' in ansible_run_tags and 'upgrade' not in ansible_run_tags"
-    - inventory_hostname in groups.get('secondary', [])
+    - inventory_hostname in groups['primary'] or inventory_hostname in groups.get('secondary', [])
 
 # Tablespaces
 - name: "[Pre-Check] Check if PostgreSQL tablespaces exist"

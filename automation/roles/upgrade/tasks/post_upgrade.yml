@@ -285,4 +285,3 @@
 
 - name: Remove the temporary SSH key (if any)
   ansible.builtin.include_tasks: ssh-keys-cleanup.yml
-  when: inventory_hostname in groups.get('secondary', [])
