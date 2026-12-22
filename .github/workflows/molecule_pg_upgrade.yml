@@ -4,10 +4,6 @@ name: Molecule pg_upgrade
 on:
   schedule:
     - cron: "0 0 * * 6"
-  # TODO: remove before merge (temporary, to test the upgrade in PR #1812)
-  pull_request:
-    branches:
-      - main
 
 jobs:
   test:
