@@ -363,9 +363,6 @@
 # SSH Keys (required for upgrade replicas with rsync)
 - name: "[Pre-Check] Make sure that SSH key-based authentication is configured between cluster nodes"
   ansible.builtin.include_tasks: ssh-keys.yml
-  vars:
-    ssh_key_user: postgres
-    source_group: "{{ 'target_cluster' if inventory_hostname in groups.get('target_cluster', []) else 'postgres_cluster' }}"
   when: inventory_hostname in groups['primary'] or inventory_hostname in groups.get('secondary', [])
 
 # if pg_new_wal_dir is defined (for synchronize wal dir)
@@ -419,6 +416,13 @@
     path: /tmp/testrsync
     state: absent
   when: inventory_hostname in groups['primary'] or inventory_hostname in groups.get('secondary', [])
+
+# The upgrade is not performed in this run, the access will be configured again when it is
+- name: "[Pre-Check] Remove the temporary SSH key (if any)"
+  ansible.builtin.include_tasks: ssh-keys-cleanup.yml
+  when:
+    - "'pre-checks' in ansible_run_tags and 'upgrade' not in ansible_run_tags"
+    - inventory_hostname in groups.get('secondary', [])
 
 # Tablespaces
 - name: "[Pre-Check] Check if PostgreSQL tablespaces exist"

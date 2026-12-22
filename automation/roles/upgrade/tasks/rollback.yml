@@ -248,7 +248,6 @@
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
 
-- name: Clean up temporary SSH keys used for upgrade replication
+- name: "[Rollback] Remove the temporary SSH key (if any)"
   ansible.builtin.include_tasks: ssh-keys-cleanup.yml
-  vars:
-    ssh_key_user: postgres
+  when: inventory_hostname in groups.get('secondary', [])
