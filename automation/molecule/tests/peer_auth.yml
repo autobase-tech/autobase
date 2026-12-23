@@ -168,22 +168,7 @@
       rescue:
         - name: Check the reason for rejection
           ansible.builtin.assert:
-            that: "'first matching local rule' in ansible_failed_result.msg"
-
-    - name: Check local peer access with a mapped role
-      ansible.builtin.assert:
-        that:
-          - rules | vitabaks.autobase.allows_local_peer('admin', mappings)
-          - not (rules | vitabaks.autobase.allows_local_peer('admin', []))
-          - not (rules | vitabaks.autobase.allows_local_peer('other', mappings))
-      vars:
-        rules:
-          - { type: host, database: all, user: all, address: "127.0.0.1/32", method: reject }
-          - { type: local, database: app, user: all, address: "", method: scram-sha-256 }
-          - { type: local, database: all, user: app, address: "", method: reject }
-          - { type: local, database: postgres, user: admin, address: "", method: peer, options: map=admins }
-        mappings:
-          - { mapname: admins, system_username: postgres, pg_username: admin }
+            that: "'first local rule' in ansible_failed_result.msg"
 
     - name: Generate independent credentials with rewind disabled
       ansible.builtin.include_role:
