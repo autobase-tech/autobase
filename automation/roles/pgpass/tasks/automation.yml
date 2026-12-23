@@ -28,7 +28,9 @@
       become_user: root
       ansible.builtin.copy:
         # The PgDog line goes first: it only matches the PgDog admin database, for the MAINTENANCE commands.
-        content: |
+        # Emit an empty string when both entries are absent. An empty template renders as None.
+        content: |-
+          {{ '' -}}
           {% if _pgpass_pgdog_password | length > 0 %}
           *:{{ pgdog_listen_port }}:admin:{{ pgdog_admin_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_pgdog_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
