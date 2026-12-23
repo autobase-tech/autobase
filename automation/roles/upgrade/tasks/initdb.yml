@@ -123,6 +123,7 @@
 
 # for Debian based use pg_createcluster, if the PostgreSQL configuration is not located in the data directory.
 # Note: Patroni failure is possible if the default postgresql config files are missing in the /etc/postgresql/...
+# pg_createcluster uses peer for local connections by default. It only works for the "postgres" install user.
 - name: Initialize new PostgreSQL data directory with default config files
   ansible.builtin.command: >-
     /usr/bin/pg_createcluster {{ pg_new_version }} {{ postgresql_cluster_name }}
@@ -143,6 +144,10 @@
     {% endif %}
     {% if pg_install_user_password | length > 0 %}
     --pwfile="{{ postgresql_home_dir }}/.pg_install_user_password"
+    {% if hostvars[patroni_shard_primaries[0]].pg_install_user.stdout != 'postgres' %}
+    --auth-local {{ postgresql_password_encryption_algorithm }}
+    --auth-host {{ postgresql_password_encryption_algorithm }}
+    {% endif %}
     {% endif %}
     {% if (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).data_checksums == 'on' %}
     --data-checksums
