@@ -8,7 +8,9 @@
       become_user: root
       ansible.builtin.copy:
         content: |
+          {% if _pgpass_password | length > 0 %}
           *:*:*:{{ _pgpass_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_password | regex_replace('([:\\])', '\\\1') }}
+          {% endif %}
         dest: "{{ _pgpass_path }}.upgrade"
         owner: postgres
         group: postgres
@@ -25,7 +27,7 @@
       when: _postgresql_cli_upgrade_passfile_write is succeeded
   vars:
     _pgpass_username: "{{ pg_install_user.stdout | default('') }}"
-    _pgpass_password: "{{ pg_install_user_password | default(patroni_superuser_password) }}"
+    _pgpass_password: "{{ pg_install_user_password | default(patroni_superuser_password if patroni_manage_superuser_password else '') }}"
     _pgpass_host: "{{ postgresql_cli_passfile_host | default(inventory_hostname) }}"
     _pgpass_path: "{{ hostvars[_pgpass_host]._postgresql_cli_passfile_path }}"
     _pgpass_signature: "{{ [_pgpass_path ~ '.upgrade', _pgpass_username, _pgpass_password] | to_json | hash('sha256') }}"

@@ -5,7 +5,7 @@
   changed_when: false
   register: pg_shared_preload_libraries_result
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']

@@ -137,6 +137,16 @@
         tasks_from: pgdog_cutover_prepare
       when: logical_pgdog_cutover
 
+    - name: Require a remote password for reverse logical replication
+      ansible.builtin.assert:
+        that:
+          - patroni_manage_superuser_password | bool
+          - patroni_superuser_password | length > 0
+        fail_msg: Creating a logical subscription requires a PostgreSQL superuser password for the publisher.
+      when:
+        - pg_reverse_logical_replication | default(true) | bool
+        - pgdog_cutover_phase | default('new') != 'ready'
+
     - name: Perform pre-checks
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade

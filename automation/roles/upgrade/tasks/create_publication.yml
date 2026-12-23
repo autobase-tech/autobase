@@ -26,7 +26,7 @@
     subscription_slot_name: "{{ pg_subscription_slot_name if not reverse_replication | default(false) | bool else pg_reverse_subscription_slot_name }}"
     slot_name: "{{ (subscription_slot_name ~ '_' ~ dbname) | lower | regex_replace('[^a-z0-9_]+', '_') }}"
     publisher_group: "{{ 'target_cluster' if reverse_replication | default(false) | bool else 'source_cluster' }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -179,7 +179,7 @@
     subscription_slot_name: "{{ pg_subscription_slot_name if not reverse_replication | default(false) | bool else pg_reverse_subscription_slot_name }}"
     slot_name: "{{ (subscription_slot_name ~ '_' ~ dbname) | lower | regex_replace('[^a-z0-9_]+', '_') }}"
     publisher_group: "{{ 'target_cluster' if reverse_replication | default(false) | bool else 'source_cluster' }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

@@ -95,5 +95,5 @@
       delay: 5
       when: shard_id == 1 and patroni_response.status == 200
 
-- name: Test existing-primary peer authentication pre-checks
+- name: Test PostgreSQL administrative connections
   ansible.builtin.import_playbook: ../tests/peer_auth.yml

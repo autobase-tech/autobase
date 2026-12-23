@@ -32,7 +32,7 @@
 - name: Check PostgreSQL is started and accepting connections
   become: true
   become_user: postgres
-  ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"
+  ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }}"
   register: pg_isready_result
   until: pg_isready_result.rc == 0
   retries: 30

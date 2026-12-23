@@ -130,44 +130,40 @@ Autobase adheres to a modular design separating atomic logic (roles) and orchest
 - `remove_node` – Remove a node from an existing cluster. Set the required `node_to_remove` to the node's `inventory_hostname` or `ansible_hostname`.
 - `remove_cluster` – Remove the PostgreSQL cluster and, optionally, its DCS (etcd or Consul), including all data.
 
-## Existing-primary peer authentication
+## Local PostgreSQL administration
 
-Use this opt-in mode when adopting an existing, unsharded primary whose OS
-`postgres` account already connects to database `postgres` locally by peer.
-Verify that connection with `psql -X -w -h /var/run/postgresql -U postgres -d postgres`
-as OS user `postgres` before deployment. Set `postgresql_exists: true` on the
-original `master` host only. Set the following on every PostgreSQL member.
+By default, Patroni and local PostgreSQL administration tasks use the Unix
+socket in `postgresql_unix_socket_dir`. The default local HBA rule for
+`postgres` now uses `peer`. Run local administrative commands as the
+`postgres` OS user. For another superuser name the default rule uses password
+authentication. To use peer with a different name, configure a matching
+`postgresql_pg_ident` map and `postgresql_pg_hba` rule.
+
+Before upgrading, check any scripts relying on local `trust`. Explicit
+`postgresql_pg_hba` rules still take precedence. Set `patroni_use_unix_socket: false`
+to use loopback TCP for local administration with suitable credentials.
+
+| `patroni_superuser_password` | Behavior |
+| --- | --- |
+| `""` (default) | Generate a password during deployment. Maintenance reads the existing password. |
+| `"none"` | Do not generate, set or clear the PostgreSQL superuser password. |
+| Any other string | Use the supplied password. |
+
+The literal string `"none"` is reserved. Rotate an existing password with
+that exact value before upgrading. To keep a password unmanaged, use the
+following settings on all members, including during maintenance.
 
 ```yaml
-patroni_existing_primary_peer_auth: true
-patroni_superuser_password: ""
-patroni_use_unix_socket: true
+patroni_superuser_password: "none"
 patroni_postgresql_use_pg_rewind: false
-pgbouncer_install: false
-postgresql_pg_hba:
-  - { type: local, database: all, user: postgres, address: "", method: peer }
-  # Append the remaining local and network rules required by this installation.
 ```
 
-Autobase rewrites `pg_hba.conf`. Supply the complete site rules in inventory,
-including any TCP restrictions. The first rule matching a local connection
-by `postgres` to database `postgres` must use peer without options. TCP rules
-and unrelated literal names may precede it. Put complex selectors after it
-so the check can establish which rule applies. The default list uses trust.
-Peer mode preserves the existing
-superuser password verifier and skips default superuser passfile entries.
-An explicit `postgresql_pgpass` list is still honored. Use a separate replication
-role because Autobase manages its password.
+Autobase omits the password from the generated Patroni configuration and
+default passfile entries. Explicit `postgresql_pgpass` entries are preserved.
+Use distinct accounts for replication and other managed roles. Check existing
+HBA rules and verify access as the OS user before adopting a running cluster.
 
-Use the default `initdb` bootstrap method with the existing primary. Disable
-standby-cluster mode, PgDog, Prometheus exporters and the PostgreSQL exporter.
-Leave `postgresql_wal_dir` empty and `postgresql_users`, `postgresql_databases`,
-`postgresql_schemas`, `postgresql_extensions` and `postgresql_privs` empty.
-Both PgBouncer authentication paths require TCP superuser access.
-
-This mode covers existing-primary deployment, adding a replica, switchover,
-failover and reinitialization. Keep the flag enabled across calls. Stop,
-restart, configuration, update, upgrade, rollback, logical migration and
-restore playbooks require TCP superuser access and reject peer mode.
-Other maintenance workflows are outside this feature's tested scope.
-Turning the flag off does not provision TCP credentials.
+Peer authentication applies only to local connections. Autobase uses remote
+superuser credentials for rewind and logical subscriptions. With rewind
+disabled, a former primary on a diverged timeline may need reinitialization.
+Use separate credentials for services that connect over TCP.

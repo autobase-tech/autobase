@@ -18,7 +18,7 @@
 
   vars:
     target_primary_host: "{{ logical_target_primary }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

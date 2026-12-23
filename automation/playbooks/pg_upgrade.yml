@@ -1,8 +1,6 @@
 ---
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
-  vars:
-    requires_tcp_superuser: true
 
 - name: "vitabaks.autobase.pg_upgrade | Upgrade PostgreSQL to a new major version (in-place upgrade)"
   hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"

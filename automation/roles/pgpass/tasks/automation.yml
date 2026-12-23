@@ -32,7 +32,9 @@
           {% if _pgpass_pgdog_password | length > 0 %}
           *:{{ pgdog_listen_port }}:admin:{{ pgdog_admin_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_pgdog_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
+          {% if _pgpass_password | length > 0 %}
           *:*:*:{{ _pgpass_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_password | regex_replace('([:\\])', '\\\1') }}
+          {% endif %}
         dest: "{{ _pgpass_path }}"
         owner: postgres
         group: postgres
@@ -50,7 +52,7 @@
       when: _postgresql_cli_passfile_write is succeeded
   vars:
     _pgpass_username: "{{ patroni_superuser_username }}"
-    _pgpass_password: "{{ patroni_superuser_password }}"
+    _pgpass_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else '' }}"
     _pgpass_host: "{{ postgresql_cli_passfile_host | default(inventory_hostname) }}"
     _pgpass_path: >-
       {{ postgresql_cli_passfile if _pgpass_host == inventory_hostname else
@@ -58,5 +60,4 @@
     _pgpass_pgdog_password: "{{ pgdog_admin_password | default('') if pgdog_install | default(false) | bool else '' }}"
     _pgpass_signature: "{{ [_pgpass_path, _pgpass_username, _pgpass_password, _pgpass_pgdog_password] | to_json | hash('sha256') }}"
   when:
-    - not (patroni_existing_primary_peer_auth | bool)
     - (hostvars[_pgpass_host]._postgresql_cli_passfile_signature | default('')) != _pgpass_signature

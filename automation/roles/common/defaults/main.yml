@@ -36,10 +36,8 @@ patroni_bootstrap_host: "{{ autobase_shards.bootstrap[shard_id] if shard_id is d
 patroni_shard_primaries: "{{ groups.get('primary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('primary', []) }}"
 patroni_shard_replicas: "{{ groups.get('secondary', []) | select('in', patroni_shard_hosts) | list if shard_id is defined else groups.get('secondary', []) }}"
 
-# Adopt an existing primary with the postgres OS user over the preserved local peer rule.
-patroni_existing_primary_peer_auth: false
 patroni_superuser_username: "postgres"
-patroni_superuser_password: "" # Please specify a password. If not defined, will be generated automatically during deployment.
+patroni_superuser_password: "" # Empty generates a password on deployment. Set "none" to leave the password unmanaged.
 patroni_superuser_auth_options:
   - { option: "sslmode", value: "{{ 'require' if tls_cert_generate | bool else 'disable' }}" } # or 'verify-ca', 'verify-full'
 #  - { option: "sslrootcert", value: "{{ tls_dir ~ '/' ~ tls_ca_cert if tls_cert_generate | bool else '' }}" } # or 'system'
@@ -379,7 +377,8 @@ pending_restart: false
 postgresql_pg_hba: >-
   {{
     [
-      {"type": "local", "database": "all", "user": patroni_superuser_username, "address": "", "method": "trust"}
+      {"type": "local", "database": "all", "user": patroni_superuser_username, "address": "",
+       "method": "peer" if patroni_superuser_username == "postgres" else postgresql_password_encryption_algorithm}
     ]
     + (
       [{"type": "local", "database": "all", "user": pgbouncer_auth_username, "address": "", "method": "trust"}]
@@ -409,7 +408,7 @@ postgresql_pg_ident: []
 #  - { mapname: "", system_username: "", pg_username: "" }
 
 # the password file (~/.pgpass)
-postgresql_pgpass: "{{ [] if patroni_existing_primary_peer_auth | bool else postgresql_default_pgpass }}"
+postgresql_pgpass: "{{ postgresql_default_pgpass if patroni_manage_superuser_password else [] }}"
 postgresql_default_pgpass:
   - "localhost:{{ postgresql_port }}:*:{{ patroni_superuser_username }}:{{ patroni_superuser_password }}"
   - "{{ bind_address }}:{{ postgresql_port }}:*:{{ patroni_superuser_username }}:{{ patroni_superuser_password }}"
@@ -598,7 +597,7 @@ pgbouncer_pools:
 # PgBouncer monitoring with Netdata
 netdata_pgbouncer_collector: "{{ pgbouncer_install }}" # Configure the collector when PgBouncer are enabled.
 netdata_pgbouncer_stats_user: "{{ patroni_superuser_username }}"
-netdata_pgbouncer_stats_password: "{{ patroni_superuser_password }}"
+netdata_pgbouncer_stats_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else '' }}"
 
 # PgBouncer exporter - https://github.com/prometheus-community/pgbouncer_exporter
 # One exporter per PgBouncer process ('pgbouncer_processes'), on consecutive ports.

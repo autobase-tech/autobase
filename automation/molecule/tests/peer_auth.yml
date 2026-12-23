@@ -1,97 +1,88 @@
 ---
-- name: Verify peer adoption checks without touching a database
+- name: Test PostgreSQL administrative connections
   hosts: localhost
   gather_facts: false
   vars:
-    patroni_bootstrap_host: localhost
-    patroni_existing_primary_peer_auth: true
-    patroni_postgresql_use_pg_rewind: false
-    pgbouncer_install: false
-    postgresql_pg_hba:
-      - { type: host, database: all, user: all, address: "127.0.0.1/32", method: reject }
-      - { type: local, database: all, user: app, address: "", method: trust }
-      - { type: local, database: other_db, user: all, address: "", method: trust }
-      - { type: local, database: all, user: postgres, address: "", method: peer }
+    bind_address: 192.0.2.1
+    postgresql_unix_socket_dir: /run/custom-postgresql
   roles:
     - vitabaks.autobase.common
   tasks:
-    - name: Model an existing primary in hostvars
-      ansible.builtin.set_fact:
-        postgresql_exists: true
-
-    - name: Accept a peer rule preceded by unrelated HBA rules
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.pre_checks
-        tasks_from: peer_auth
-
-    - name: Do not write default superuser password entries
+    - name: Verify the default administrative socket and HBA rule
       ansible.builtin.assert:
-        that: postgresql_pgpass == []
+        that:
+          - postgresql_admin_host == '/run/custom-postgresql'
+          - postgresql_pg_hba[0].user == 'postgres'
+          - postgresql_pg_hba[0].method == 'peer'
 
-    - name: Generate deployment credentials without an inventory superuser password
+    - name: Generate a password on deployment with an empty inventory value
+      vars:
+        credential_source: localhost
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: passwords
+
+    - name: Verify default password generation and passfile entries
+      ansible.builtin.assert:
+        that:
+          - patroni_superuser_password | length == 32
+          - postgresql_pgpass | length == 3
+      no_log: true
+
+    - name: Use TCP and an explicit password
+      ansible.builtin.set_fact:
+        patroni_use_unix_socket: false
+        patroni_superuser_password: test-password
+
+    - name: Verify the TCP fallback and explicit credentials
+      ansible.builtin.assert:
+        that:
+          - postgresql_admin_host == '127.0.0.1'
+          - "'localhost:5432:*:postgres:test-password' in postgresql_pgpass"
+
+    - name: Leave the superuser password unmanaged
+      ansible.builtin.set_fact:
+        patroni_use_unix_socket: true
+        patroni_superuser_password: "none"
+        patroni_replication_password: ""
+        patroni_restapi_password: ""
+        postgresql_users: [{ name: app }]
+        postgresql_wal_dir: /pgwal
+
+    - name: Verify remote rewind requires credentials
+      block:
+        - name: Check credential requirements with rewind enabled
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+
+        - name: Fail if rewind was accepted
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted remote rewind without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: ansible_failed_result.assertion == 'not patroni_postgresql_use_pg_rewind | bool'
+
+    - name: Generate independent credentials with rewind disabled
       ansible.builtin.include_role:
         name: vitabaks.autobase.pre_checks
         tasks_from: passwords
       vars:
+        patroni_postgresql_use_pg_rewind: false
         credential_source: localhost
 
-    - name: Keep the superuser password empty while generating other credentials
+    - name: Verify the unmanaged password is excluded from default passfiles
       ansible.builtin.assert:
         that:
-          - hostvars.localhost.patroni_superuser_password == ''
-          - patroni_replication_password | length > 0
-          - patroni_restapi_password | length > 0
+          - not patroni_manage_superuser_password
+          - postgresql_pgpass == []
+          - patroni_replication_password | length == 32
+          - patroni_restapi_password | length == 32
       no_log: true
 
-    - name: Protect the superuser password from replication role updates
-      block:
-        - name: Check a shared superuser and replication role
-          ansible.builtin.import_role:
-            name: vitabaks.autobase.pre_checks
-            tasks_from: peer_auth
-          vars:
-            patroni_replication_username: postgres
-
-        - name: Fail if the shared role passed
-          ansible.builtin.fail:
-            msg: Unexpectedly accepted postgres as the replication role.
-      rescue:
-        - name: Check the exact reason for rejection
-          ansible.builtin.assert:
-            that: ansible_failed_result.assertion == "patroni_replication_username != patroni_superuser_username"
-
-    - name: Reject a trust rule shadowing peer
-      block:
-        - name: Check unsafe HBA ordering
-          ansible.builtin.import_role:
-            name: vitabaks.autobase.pre_checks
-            tasks_from: peer_auth
-          vars:
-            postgresql_pg_hba:
-              - { type: local, database: all, user: all, address: "", method: trust }
-              - { type: local, database: all, user: postgres, address: "", method: peer }
-
-        - name: Fail if the unsafe HBA list passed
-          ansible.builtin.fail:
-            msg: Unexpectedly accepted trust.
-      rescue:
-        - name: Check the exact reason for rejection
-          ansible.builtin.assert:
-            that: ansible_failed_result.assertion == "peer_rule.method == 'peer'"
-
-    - name: Reject password-dependent pooling
-      block:
-        - name: Check PgBouncer
-          ansible.builtin.import_role:
-            name: vitabaks.autobase.pre_checks
-            tasks_from: peer_auth
-          vars:
-            pgbouncer_install: true
-
-        - name: Fail if PgBouncer passed
-          ansible.builtin.fail:
-            msg: Unexpectedly accepted PgBouncer.
-      rescue:
-        - name: Check the exact reason for rejection
-          ansible.builtin.assert:
-            that: ansible_failed_result.assertion == "not (pgbouncer_install | bool)"
+    - name: Preserve explicit passfile entries
+      ansible.builtin.assert:
+        that: postgresql_pgpass == ['explicit']
+      vars:
+        postgresql_pgpass: ['explicit']

@@ -207,7 +207,7 @@
   when: connection_pooler_pause | bool
 
 - name: "[Rollback] Check PostgreSQL is started and accepting connections"
-  ansible.builtin.command: "{{ pg_old_bindir }}/pg_isready -p {{ postgresql_port }}"
+  ansible.builtin.command: "{{ pg_old_bindir }}/pg_isready -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }}"
   register: pg_isready_result
   until: pg_isready_result.rc == 0
   retries: 300 # max duration 10 minutes
@@ -243,7 +243,9 @@
           - "Rollback to the old PostgreSQL is completed."
           - "Current version: {{ postgres_version.stdout }}"
   vars:
-    psql_command: "{{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: >-
+      {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }}
+      -U {{ patroni_superuser_username }} -d postgres
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']

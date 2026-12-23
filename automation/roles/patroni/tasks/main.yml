@@ -483,7 +483,8 @@
         -e {{ postgresql_encoding }}
         --locale {{ postgresql_locale }}
         --
-        --auth-local {{ postgresql_password_encryption_algorithm }}
+        --auth-local peer
+        --auth-host {{ postgresql_password_encryption_algorithm }}
       register: pg_createcluster_result
       failed_when: pg_createcluster_result.rc != 0
       when: (ansible_os_family == "Debian" and
@@ -547,7 +548,7 @@
           become_user: postgres
           ansible.builtin.command: >-
             {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
-            {{ '-h ' ~ (postgresql_unix_socket_dir | quote) if patroni_existing_primary_peer_auth | bool else '' }}
+            -h {{ postgresql_admin_host | quote }}
           register: pg_isready_result
           until: pg_isready_result.rc == 0
           retries: 30
@@ -566,11 +567,10 @@
           become: true
           become_user: postgres
           community.postgresql.postgresql_query:
-            login_host: "{{ omit if patroni_existing_primary_peer_auth | bool else '127.0.0.1' }}"
-            login_unix_socket: "{{ postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else omit }}"
+            login_host: "{{ postgresql_admin_host }}"
             login_port: "{{ postgresql_port }}"
             login_user: "{{ patroni_superuser_username }}"
-            login_password: "{{ omit if patroni_existing_primary_peer_auth | bool else patroni_superuser_password }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             login_db: "postgres"
             query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
           register: pg_hba_validate_result
@@ -588,12 +588,14 @@
             encrypted: true
             role_attr_flags: "SUPERUSER"
             login_db: postgres
-            login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+            login_host: "{{ postgresql_admin_host }}"
             login_port: "{{ postgresql_port }}"
+            login_user: "{{ patroni_superuser_username }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             state: present
           become: true
           become_user: postgres
-          when: not (patroni_existing_primary_peer_auth | bool)
+          when: patroni_manage_superuser_password
 
         - name: Prepare PostgreSQL | ensure user "{{ patroni_replication_username | default('') }}" exists and password matches the specified
           community.postgresql.postgresql_user:
@@ -602,8 +604,10 @@
             encrypted: true
             role_attr_flags: "LOGIN,REPLICATION"
             login_db: postgres
-            login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+            login_host: "{{ postgresql_admin_host }}"
             login_port: "{{ postgresql_port }}"
+            login_user: "{{ patroni_superuser_username }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             state: present
           become: true
           become_user: postgres
@@ -625,11 +629,10 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h
-        {{ (postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else '127.0.0.1') | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
-        PGPASSFILE: "{{ '/dev/null' if patroni_existing_primary_peer_auth | bool else _postgresql_cli_passfile_path }}"
+        PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
       register: checkpoint_result
       until: checkpoint_result.rc == 0
       retries: 300
@@ -783,7 +786,8 @@
 
         - name: Wait for PostgreSQL recovery to complete (WAL apply)
           ansible.builtin.command: >-
-            {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
+            {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
+            -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
             -tAXc "select pg_is_in_recovery()"
           environment:
             PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -891,7 +895,8 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -928,7 +933,7 @@
       become_user: postgres
       ansible.builtin.command: >-
         {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
-        {{ '-h ' ~ (postgresql_unix_socket_dir | quote) if patroni_existing_primary_peer_auth | bool else '' }}
+        -h {{ postgresql_admin_host | quote }}
       register: pg_isready_result
       until: pg_isready_result.rc == 0
       retries: "{{ pg_isready_retries | default(1000) }}"
@@ -972,11 +977,10 @@
       become: true
       become_user: postgres
       community.postgresql.postgresql_query:
-        login_host: "{{ omit if patroni_existing_primary_peer_auth | bool else '127.0.0.1' }}"
-        login_unix_socket: "{{ postgresql_unix_socket_dir if patroni_existing_primary_peer_auth | bool else omit }}"
+        login_host: "{{ postgresql_admin_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ omit if patroni_existing_primary_peer_auth | bool else patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
         login_db: "postgres"
         query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
       register: pg_hba_validate_result
@@ -999,7 +1003,8 @@
 - block: # PITR (custom bootstrap) - password reset for PostgreSQL users
     - name: Make sure the Master is not in recovery mode
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -1016,10 +1021,10 @@
         password: "{{ item.password }}"
         role_attr_flags: "{{ item.flags }}"
         login_db: postgres
-        login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+        login_host: "{{ postgresql_admin_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
       register: postgresql_user_result
       loop:
         - { name: "{{ patroni_superuser_username }}", password: "{{ patroni_superuser_password }}", flags: "SUPERUSER" }
@@ -1029,10 +1034,8 @@
       no_log: true # Loop items contain passwords.
       when:
         - inventory_hostname == patroni_bootstrap_host
-        - (patroni_superuser_username and patroni_superuser_password) is defined
-        - (patroni_superuser_username and patroni_superuser_password) | length > 0
-        - (patroni_replication_username and patroni_replication_password) is defined
-        - (patroni_replication_username and patroni_replication_password) | length > 0
+        - item.name | length > 0 and item.password | length > 0
+        - patroni_manage_superuser_password or item.name != patroni_superuser_username
 
     - name: Make sure the postgresql users are present, and password does not differ from the specified
       community.postgresql.postgresql_user:
@@ -1044,10 +1047,10 @@
         role_attr_flags: "{{ item.flags | default('LOGIN') }}"
         conn_limit: "{{ item.conn_limit | default(omit) }}"
         login_db: postgres
-        login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+        login_host: "{{ postgresql_admin_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
       loop: "{{ postgresql_users | flatten(1) }}"
       loop_control:
         label: "{{ item.name }}"
@@ -1056,21 +1059,25 @@
       when:
         - inventory_hostname == patroni_bootstrap_host
         - (postgresql_users is defined and postgresql_users | length > 0)
+        - patroni_manage_superuser_password or item.name != patroni_superuser_username
         - item.state | default('present') == 'present' # do not recreate users that are meant to be removed
 
     - name: Update postgresql authentication in patroni.yml
       vitabaks.autobase.yedit:
         src: /etc/patroni/patroni.yml
-        edits:
+        edits: "{{ auth_edits + (password_edit if patroni_manage_superuser_password else []) }}"
+        state: present
+      vars:
+        auth_edits:
           - key: postgresql.authentication.replication.username
             value: "{{ patroni_replication_username }}"
           - key: postgresql.authentication.replication.password
             value: "{{ patroni_replication_password }}"
           - key: postgresql.authentication.superuser.username
             value: "{{ patroni_superuser_username }}"
+        password_edit:
           - key: postgresql.authentication.superuser.password
             value: "{{ patroni_superuser_password }}"
-        state: present
       no_log: true # Edits and the returned document contain passwords.
       when: hostvars[patroni_bootstrap_host]['postgresql_user_result'] is changed
   when:

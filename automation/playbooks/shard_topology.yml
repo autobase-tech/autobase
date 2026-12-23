@@ -18,23 +18,6 @@
         autobase_shards: "{{ groups | vitabaks.autobase.shard_topology(hostvars, target_shard | default('all')) }}"
       run_once: true # noqa run-once
 
-    - name: Reject maintenance that requires a TCP superuser connection in peer mode
-      ansible.builtin.fail:
-        msg: This playbook uses TCP superuser authentication and cannot run with patroni_existing_primary_peer_auth.
-      when:
-        - requires_tcp_superuser | default(false) | bool
-        - inventory_hostname in groups.get('postgres_cluster', [])
-        - patroni_existing_primary_peer_auth | bool
-
-    - name: Validate peer adoption before changing PostgreSQL hosts
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.pre_checks
-        tasks_from: peer_auth
-      when:
-        - check_peer_adoption | default(false) | bool
-        - inventory_hostname in groups.get('postgres_cluster', [])
-        - patroni_existing_primary_peer_auth | bool
-
     # PgDog routing, pg_hba.conf and the shard checks need every member of every shard.
     - name: Reject --limit for a sharded cluster
       ansible.builtin.fail:

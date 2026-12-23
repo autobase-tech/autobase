@@ -11,10 +11,10 @@
         password: "{{ prometheus_exporters_db_password }}"
         encrypted: true
         role_attr_flags: "LOGIN"
-        login_host: "127.0.0.1"
+        login_host: "{{ postgresql_admin_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
         login_db: "postgres"
       no_log: true
 
@@ -24,10 +24,10 @@
       community.postgresql.postgresql_membership:
         group: pg_monitor
         target_role: "{{ prometheus_exporters_db_user }}"
-        login_host: "127.0.0.1"
+        login_host: "{{ postgresql_admin_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
         login_db: "postgres"
       no_log: true
       when: not ansible_check_mode # the user is not actually created in check mode

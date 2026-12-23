@@ -13,7 +13,7 @@ This role installs and configures [Patroni](https://github.com/patroni/patroni),
 | `patroni_tags` | Unset | Comma-separated `key=value` tags for this Patroni member, for example `nosync=true,nofailover=true`. |
 | `patroni_replicatefrom` | Unset | Set on a replica to the upstream member name shown by `patronictl list` for cascading replication. In a sharded deployment, the upstream must be in the same shard. |
 | `patroni_superuser_username`       | `"postgres"`         | PostgreSQL superuser username                                                                                     |
-| `patroni_superuser_password`       | `""`                 | PostgreSQL superuser password (auto-generated if empty)                                                           |
+| `patroni_superuser_password`       | `""`                 | Empty generates a password on deployment, `"none"` leaves it unmanaged, any other value sets it. |
 | `patroni_replication_username`     | `"replicator"`       | PostgreSQL replication user username                                                                              |
 | `patroni_replication_password`     | `""`                 | PostgreSQL replication user password (auto-generated if empty)                                                    |
 | `patroni_superuser_auth_options`   | `[]`                 | Extra libpq auth options for superuser (e.g., sslmode, sslrootcert). Defaults depend on tls_cert_generate.        |
@@ -100,7 +100,7 @@ separately. Other Netdata collectors are unaffected.
 | `patroni_postgresql_use_pg_rewind`                    | `true`    | Enable pg_rewind for faster recovery                            |
 | `patroni_remove_data_directory_on_rewind_failure`     | `false`   | Remove data directory on rewind failure                         |
 | `patroni_remove_data_directory_on_diverged_timelines` | `false`   | Remove data directory on diverged timelines                     |
-| `patroni_use_unix_socket`                             | `true`    | Prefer unix socket for local cluster connections.               |
+| `patroni_use_unix_socket`                             | `true`    | Use `postgresql_unix_socket_dir` for local administration. Set to `false` for TCP. |
 | `patroni_use_unix_socket_repl`                        | `true`    | Prefer unix socket for replication user connections.            |
 | `synchronous_mode`                                    | `false`   | Enable synchronous replication.                                 |
 | `synchronous_mode_strict`                             | `false`   | If true, block writes when no synchronous replica is available. |
