@@ -2,7 +2,7 @@
 - name: Construct the WAL directory rename command
   run_once: true
   vars:
-    postgresql_version: 19
+    postgresql_version: 18
   ansible.builtin.set_fact:
     mv_wal_command: "mv {{ postgresql_data_dir }}/pg_wal {{ postgresql_data_dir }}/pg_wal_old"
 
@@ -10,10 +10,10 @@
   run_once: true
   when: ansible_os_family == 'RedHat'
   ansible.builtin.assert:
-    that: mv_wal_command == 'mv /var/lib/pgsql/19/data/pg_wal /var/lib/pgsql/19/data/pg_wal_old'
+    that: mv_wal_command == 'mv /var/lib/pgsql/18/data/pg_wal /var/lib/pgsql/18/data/pg_wal_old'
 
 - name: Verify the WAL directory rename command on Debian
   run_once: true
   when: ansible_os_family == 'Debian'
   ansible.builtin.assert:
-    that: mv_wal_command == 'mv /var/lib/postgresql/19/main/pg_wal /var/lib/postgresql/19/main/pg_wal_old'
+    that: mv_wal_command == 'mv /var/lib/postgresql/18/main/pg_wal /var/lib/postgresql/18/main/pg_wal_old'

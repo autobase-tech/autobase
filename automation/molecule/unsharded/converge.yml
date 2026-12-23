@@ -32,7 +32,7 @@
         dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
           else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
         consul_node_role: server # if dcs_type: "consul"
-        postgresql_version: 19
+        postgresql_version: 18
         postgresql_locale_provider: "{{ ['', 'libc', 'icu', 'builtin'] | random }}"
         postgresql_icu_locale: "{{ ['und', 'en-US'] | random }}"
         postgresql_builtin_locale: "{{ ['C', 'C.UTF-8', 'PG_UNICODE_FAST'] | random }}"
