@@ -3,3 +3,9 @@ patroni_standby_cluster_enabled: >-
   {{ patroni_standby_cluster.host | default('', true) | length > 0
      or patroni_standby_cluster.restore_command | default('', true) | length > 0 }}
 patroni_manage_superuser_password: "{{ patroni_superuser_password != 'none' }}"
+
+# Netdata connects to the PgBouncer console, which authenticates even on a Unix socket.
+netdata_pgbouncer_enabled: >-
+  {{ netdata_install | bool and pgbouncer_install | bool and netdata_pgbouncer_collector | bool
+     and netdata_pgbouncer_stats_user | default('', true) | length > 0
+     and netdata_pgbouncer_stats_password | default('', true) | length > 0 }}

@@ -17,7 +17,7 @@ Installs and configures [Netdata](https://github.com/netdata/netdata) using the 
 | netdata_pgbackrest_collector_options | `{}` | Override pgBackRest job options, such as `url`, `tls_ca`, `username`, or `password`. |
 | netdata_pgbouncer_collector | `{{ pgbouncer_install }}` | Configure the PgBouncer collector when `pgbouncer_install` is enabled. |
 | netdata_pgbouncer_stats_user | `{{ patroni_superuser_username }}` | Existing database user used to collect PgBouncer statistics. Automatically added to PgBouncer's `stats_users`. |
-| netdata_pgbouncer_stats_password | `{{ patroni_superuser_password }}` | Password for the PgBouncer statistics user. |
+| netdata_pgbouncer_stats_password | Managed superuser password or `""` | Password for the PgBouncer statistics user. |
 | netdata_conf.web_default_port | "19999" | Port for the Netdata web UI. |
 | netdata_conf.web_bind_to | "*" | Address to bind the Netdata web server. |
 | netdata_conf.db_mode | "dbengine" | Storage mode: dbengine, ram, none. |
@@ -47,7 +47,9 @@ If you use another port or socket directory, define the connection in `/etc/netd
 
 When both Netdata and PgBouncer are enabled, the role writes `/etc/netdata/go.d/pgbouncer.conf` and notifies a handler to restart Netdata when the configuration changes. Each PgBouncer process gets a separate job (`pgbouncer`, `pgbouncer-2`, etc.) connected through its Unix socket using `pgbouncer_listen_port`. Unix socket connections also work when PgBouncer requires TLS for TCP clients.
 
-The default credentials belong to the existing Patroni superuser. To use a dedicated account with read-only access to the PgBouncer console, create a PostgreSQL login through `postgresql_users` and set `netdata_pgbouncer_stats_user` and `netdata_pgbouncer_stats_password` to its credentials. With `pgbouncer_auth_user: false`, the normal PgBouncer configuration step includes that account in `userlist.txt`.
+By default the collector uses the generated or supplied Patroni superuser password. With `patroni_superuser_password: "none"`, Autobase disables the PgBouncer collector and removes its configuration unless you supply monitoring credentials. The PostgreSQL collector works independently.
+
+To use a dedicated account with read-only access to the PgBouncer console, create a PostgreSQL login through `postgresql_users` and set `netdata_pgbouncer_stats_user` and `netdata_pgbouncer_stats_password` to its credentials. With `pgbouncer_auth_user: false`, the normal PgBouncer configuration step includes that account in `userlist.txt`.
 
 The collector configuration is owned by `root:netdata` with mode `0640`, and its contents are hidden from Ansible logs. Setting `netdata_pgbouncer_collector: false` or `pgbouncer_install: false` removes the configuration when the Netdata role runs.
 

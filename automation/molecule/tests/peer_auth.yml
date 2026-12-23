@@ -28,6 +28,8 @@
         that:
           - patroni_superuser_password | length == 32
           - postgresql_pgpass | length == 3
+          - netdata_pgbouncer_enabled
+          - netdata_pgbouncer_stats_password == patroni_superuser_password
       no_log: true
 
     - name: Use an explicit password without Unix sockets in Patroni
@@ -40,6 +42,8 @@
         that:
           - postgresql_login_host == '/run/custom-postgresql'
           - "'localhost:5432:*:postgres:test-password' in postgresql_pgpass"
+          - netdata_pgbouncer_enabled
+          - netdata_pgbouncer_stats_password == 'test-password'
 
     - name: Leave the superuser password unmanaged
       ansible.builtin.set_fact:
@@ -49,6 +53,21 @@
         patroni_restapi_password: ""
         postgresql_users: [{ name: app }]
         postgresql_wal_dir: /pgwal
+
+    - name: Disable only PgBouncer monitoring without a password
+      ansible.builtin.assert:
+        that:
+          - not netdata_pgbouncer_enabled
+          - netdata_postgresql_collector | bool
+      vars:
+        netdata_pgbouncer_collector: true
+
+    - name: Allow separate credentials for PgBouncer monitoring
+      ansible.builtin.assert:
+        that: netdata_pgbouncer_enabled
+      vars:
+        netdata_pgbouncer_stats_user: stats
+        netdata_pgbouncer_stats_password: test-stats-password
 
     - name: Verify remote rewind requires credentials
       block:
