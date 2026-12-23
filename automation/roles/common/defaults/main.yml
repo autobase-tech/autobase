@@ -431,7 +431,7 @@ postgresql_index_maintenance:
 
 postgresql_index_maintenance_cron_jobs:
   - name: "pg_auto_reindexer: weekdays"
-    user: "root"
+    user: "postgres"
     file: "/etc/cron.d/pg_auto_reindexer"
     minute: "{{ postgresql_index_maintenance.start[2:4] }}"
     hour: "{{ postgresql_index_maintenance.start[0:2] }}"
@@ -441,7 +441,7 @@ postgresql_index_maintenance_cron_jobs:
     state: "{{ 'present' if postgresql_index_maintenance.enabled | bool else 'absent' }}"
     job: "/usr/local/bin/pg_auto_reindexer --jobs={{ postgresql_index_maintenance.jobs }} --index-bloat={{ postgresql_index_maintenance.bloat_threshold }} --index-maxsize={{ postgresql_index_maintenance.size_threshold }} --maintenance-start={{ postgresql_index_maintenance.start }} --maintenance-stop={{ postgresql_index_maintenance.stop }}"
   - name: "pg_auto_reindexer: weekends"
-    user: "root"
+    user: "postgres"
     file: "/etc/cron.d/pg_auto_reindexer"
     minute: "{{ postgresql_index_maintenance.start[2:4] }}"
     hour: "{{ postgresql_index_maintenance.start[0:2] }}"
