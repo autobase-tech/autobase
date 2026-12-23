@@ -129,6 +129,7 @@
           vars:
             patroni_restapi_verify_client: "none"
             patroni_superuser_username: admin
+            patroni_bootstrap_host: localhost
 
         - name: Fail if the custom superuser name was accepted
           ansible.builtin.fail:
@@ -137,6 +138,17 @@
         - name: Check the reason for rejection
           ansible.builtin.assert:
             that: "'requires a superuser password' in ansible_failed_result.msg"
+
+    - name: Allow a fresh replica of an existing primary with a custom superuser
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni
+      vars:
+        patroni_restapi_verify_client: "none"
+        patroni_superuser_username: admin
+        patroni_bootstrap_host: existing-primary
+        postgresql_exists: false
+        postgresql_data_dir: "{{ playbook_dir }}/empty-replica"
 
     - name: Reject a password rule shadowing local peer access
       block:

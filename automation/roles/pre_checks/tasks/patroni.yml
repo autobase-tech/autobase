@@ -54,7 +54,7 @@
 
 # when postgresql NOT exists
 - block:
-    # Peer authentication is only the default for "postgres". For other names initdb requires a password.
+    # Only the bootstrap host runs initdb. Replicas inherit the existing primary's superuser.
     - name: Patroni | reject an unmanaged password for a custom superuser name
       ansible.builtin.fail:
         msg: >-
@@ -65,6 +65,7 @@
         - patroni_superuser_username != "postgres"
         - not patroni_manage_superuser_password
         - not patroni_standby_cluster_enabled
+        - inventory_hostname == patroni_bootstrap_host
 
     - name: PostgreSQL | check that data directory "{{ postgresql_data_dir | default('') }}" is not initialized
       ansible.builtin.stat:
