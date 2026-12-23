@@ -363,20 +363,15 @@
         - pgdog_install | default(false) | bool
         - target_shard | default('all') == 'all'
 
-    # after the Patroni configuration, so that the pg_hba.conf rule for Netdata is already applied
     - name: Configure PostgreSQL monitoring in Netdata
       ansible.builtin.import_role:
         name: vitabaks.autobase.netdata
         tasks_from: postgresql
 
-    - name: Configure PgBouncer monitoring
+    - name: Configure PgBouncer monitoring in Netdata
       ansible.builtin.import_role:
         name: vitabaks.autobase.netdata
         tasks_from: pgbouncer
-
-    - name: Configure Prometheus exporters
-      ansible.builtin.import_role:
-        name: vitabaks.autobase.prometheus_exporters
 
     - name: Configure Patroni monitoring in Netdata
       ansible.builtin.import_role:
@@ -392,6 +387,10 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.netdata
         tasks_from: pgbackrest
+
+    - name: Configure Prometheus exporters
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.prometheus_exporters
 
 - name: config_pgcluster | Configure pgBackRest
   hosts: "pgbackrest:postgres_cluster:&autobase_{{ target_shard | default('all') }}"
