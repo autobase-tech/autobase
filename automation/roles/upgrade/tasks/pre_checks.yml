@@ -48,8 +48,7 @@
         path: "{{ pg_old_confdir }}/pg_hba.conf"
         marker: "# {mark} ANSIBLE: TEMPORARY RULE for pg_upgrade"
         insertbefore: BOF
-        content: >-
-          local all {{ patroni_superuser_username }} {{ 'peer' if patroni_superuser_username == 'postgres' else postgresql_password_encryption_algorithm }}
+        content: "local all all trust"
 
     - name: Update the PostgreSQL configuration
       ansible.builtin.command: "{{ pg_old_bindir }}/pg_ctl reload -D {{ pg_old_datadir }}"
