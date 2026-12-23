@@ -14,6 +14,7 @@
           - postgresql_login_host == '/run/custom-postgresql'
           - postgresql_pg_hba[0].user == 'postgres'
           - postgresql_pg_hba[0].method == 'peer'
+          - postgresql_pg_hba | selectattr('user', 'equalto', 'netdata') | map(attribute='method') | list == ['peer']
 
     - name: Generate a password on deployment with an empty inventory value
       vars:

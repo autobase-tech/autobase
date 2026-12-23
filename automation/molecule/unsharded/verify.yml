@@ -51,6 +51,7 @@
         - ../tests/roles/confd/main.yml
         - ../tests/roles/deploy_finish/main.yml
         - ../tests/roles/haproxy/main.yml
+        - ../tests/roles/netdata/main.yml
         - ../tests/roles/patroni/main.yml
         - ../tests/roles/pre_checks/main.yml
         - ../tests/roles/prometheus_exporters/main.yml

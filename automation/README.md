@@ -141,7 +141,8 @@ authentication. To use peer with a different name, configure a matching
 
 Before upgrading, check any scripts relying on local `trust`. Explicit
 `postgresql_pg_hba` rules still take precedence and must include a `local` rule
-for the superuser, such as `peer` or `scram-sha-256`.
+for the superuser, such as `peer` or `scram-sha-256`. Netdata now uses its own
+`netdata` user, which also needs a rule (see the [netdata role](roles/netdata/README.md#postgresql-monitoring)).
 
 Autobase tasks connect to `postgresql_login_host`, the socket directory by
 default. If the current HBA rules do not allow socket connections yet, set

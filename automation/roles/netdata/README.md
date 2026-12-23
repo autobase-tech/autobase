@@ -10,6 +10,7 @@ Installs and configures [Netdata](https://github.com/netdata/netdata) using the 
 | netdata_kickstart_url | `https://get.netdata.cloud/kickstart.sh` | URL to the Netdata kickstart installer script. |
 | netdata_install_options | --stable-channel --disable-telemetry --dont-wait | Extra options passed to [kickstart.sh](https://learn.netdata.cloud/docs/netdata-agent/installation/linux/). |
 | netdata_install_ignore_errors | true | Continue playbook even if Netdata installation/config fails. |
+| netdata_postgresql_collector | true | Create the `netdata` PostgreSQL user and allow its local connections. |
 | netdata_patroni_collector | true | Collect metrics from the local Patroni REST API. |
 | netdata_pgdog_collector | true | Collect metrics from the built-in OpenMetrics endpoint when PgDog is enabled. |
 | netdata_pgbackrest_collector | `{{ pgbackrest_install }}` | Collect backup metrics from pgbackrest_exporter. |
@@ -27,6 +28,20 @@ Installs and configures [Netdata](https://github.com/netdata/netdata) using the 
 | netdata_conf.dbengine_tier_1_retention_time | "3mo" | Tier 1 retention time. |
 | netdata_conf.dbengine_tier_2_retention_size | "1024MiB" | Tier 2 retention size (per-hour data). |
 | netdata_conf.dbengine_tier_2_retention_time | "1y" | Tier 2 retention time. |
+
+## PostgreSQL monitoring
+
+Netdata [discovers PostgreSQL](https://learn.netdata.cloud/docs/collecting-metrics/collectors/databases/postgresql) automatically. It connects to the Unix socket in `/var/run/postgresql` on port 5432 as the `netdata` user. Autobase creates this user on the primary without a password, grants it the `pg_monitor` role and adds a `peer` rule to the default `postgresql_pg_hba`. Only the `netdata` OS user can use this login.
+
+With a custom `postgresql_pg_hba`, add the rule yourself, before the general `local` rule:
+
+```yaml
+- { type: "local", database: "all", user: "netdata", address: "", method: "peer" }
+```
+
+On an existing cluster, apply the configuration with `config_pgcluster.yml --tags pg_hba,netdata_postgresql`. Netdata is restarted on all nodes when the user is created. A standby cluster is read-only and receives the user from the source cluster.
+
+If you use another port or socket directory, define the connection in `/etc/netdata/go.d/postgres.conf`. Setting `netdata_postgresql_collector: false` leaves an existing user in place.
 
 ## PgBouncer monitoring
 
