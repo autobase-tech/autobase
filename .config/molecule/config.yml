@@ -11,6 +11,11 @@ provisioner:
     group_vars:
       all:
         cluster_name: "test-pgcluster"
+        # Extend each list when its upstream publishes packages for the new PostgreSQL major.
+        # TimescaleDB 2.32.3 rejects PG19 at build time: https://github.com/timescale/timescaledb/blob/2.32.3/CMakeLists.txt#L387
+        test_timescaledb_pg_versions: [15, 16, 17, 18]
+        # pgvectorscale 0.9.1 has no PG19 binaries: https://github.com/timescale/pgvectorscale/releases/tag/0.9.1
+        test_pgvectorscale_pg_versions: [14, 15, 16, 17, 18]
   config_options:
     defaults:
       display_skipped_hosts: false

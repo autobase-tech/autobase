@@ -25,7 +25,9 @@
     state: present
   vars:
     citus_package: >-
-      {% if ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 15 %}
+      {% if ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 18 %}
+      postgresql-{{ pg_version | default(postgresql_version) }}-citus-{{ citus_version | default('15.0') }}
+      {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 15 %}
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-{{ citus_version | default('13.1') }}
       {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int == 14 %}
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-12.1
@@ -122,6 +124,8 @@
       postgresql-{{ pg_version | default(postgresql_version) }}-postgis-3
       {% elif ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int == 12 %}
       postgis34_{{ pg_version | default(postgresql_version) }}
+      {% elif pg_version | default(postgresql_version) | int >= 19 %}
+      postgis{{ postgis_version | default('37') }}_{{ pg_version | default(postgresql_version) }}
       {% else %}
       postgis{{ postgis_version | default('36') }}_{{ pg_version | default(postgresql_version) }}
       {% endif %}

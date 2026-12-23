@@ -55,177 +55,47 @@
       when: wal_keep_segments_output.stdout|int > 0
   when: pg_old_version|int <= 12 and pg_new_version|int >= 13
 
-- block: # operator_precedence_warning (removed in the PG 14)
-    # check if the operator_precedence_warning parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'operator_precedence_warning' parameter is specified"
-      ansible.builtin.command: grep operator_precedence_warning {{ patroni_config_file }}
-      register: operator_precedence_warning_output
-      changed_when: false
-      failed_when: false
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 14"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*(operator_precedence_warning|vacuum_cleanup_index_scale_factor):'
+    state: absent
+  when: pg_old_version | int < 14 and pg_new_version | int >= 14
 
-    # if defined, remove the operator_precedence_warning parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'operator_precedence_warning'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)operator_precedence_warning:.*'
-        state: absent
-      when: operator_precedence_warning_output.stdout | length > 0
-  when: pg_old_version|int <= 13 and pg_new_version|int >= 14
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 15"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*stats_temp_directory:'
+    state: absent
+  when: pg_old_version | int < 15 and pg_new_version | int >= 15
 
-- block: # vacuum_cleanup_index_scale_factor (removed in the PG 14)
-    # check if the vacuum_cleanup_index_scale_factor parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'vacuum_cleanup_index_scale_factor' parameter is specified"
-      ansible.builtin.command: grep vacuum_cleanup_index_scale_factor {{ patroni_config_file }}
-      register: vacuum_cleanup_index_scale_factor_output
-      changed_when: false
-      failed_when: false
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 16"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*(force_parallel_mode|promote_trigger_file|vacuum_defer_cleanup_age):'
+    state: absent
+  when: pg_old_version | int < 16 and pg_new_version | int >= 16
 
-    # if defined, remove the vacuum_cleanup_index_scale_factor parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'vacuum_cleanup_index_scale_factor'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)vacuum_cleanup_index_scale_factor:.*'
-        state: absent
-      when: vacuum_cleanup_index_scale_factor_output.stdout | length > 0
-  when: pg_old_version|int <= 13 and pg_new_version|int >= 14
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 17"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*(db_user_namespace|old_snapshot_threshold|trace_recovery_messages):'
+    state: absent
+  when: pg_old_version | int < 17 and pg_new_version | int >= 17
 
-- block: # stats_temp_directory (removed in the PG 15)
-    # check if the stats_temp_directory parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'stats_temp_directory' parameter is specified"
-      ansible.builtin.command: grep stats_temp_directory {{ patroni_config_file }}
-      register: stats_temp_directory_output
-      changed_when: false
-      failed_when: false
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 18"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*ssl_ecdh_curve:'
+    state: absent
+  when: pg_old_version | int < 18 and pg_new_version | int >= 18
 
-    # if defined, remove the stats_temp_directory parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'stats_temp_directory'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)stats_temp_directory:.*'
-        state: absent
-      when: stats_temp_directory_output.stdout | length > 0
-  when: pg_old_version|int <= 14 and pg_new_version|int >= 15
-
-- block: # force_parallel_mode (removed in the PG 16)
-    # check if the force_parallel_mode parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'force_parallel_mode' parameter is specified"
-      ansible.builtin.command: grep force_parallel_mode {{ patroni_config_file }}
-      register: force_parallel_mode_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the force_parallel_mode parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'force_parallel_mode'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)force_parallel_mode:.*'
-        state: absent
-      when: force_parallel_mode_output.stdout | length > 0
-  when: pg_old_version|int <= 15 and pg_new_version|int >= 16
-
-- block: # promote_trigger_file (removed in the PG 16)
-    # check if the promote_trigger_file parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'promote_trigger_file' parameter is specified"
-      ansible.builtin.command: grep promote_trigger_file {{ patroni_config_file }}
-      register: promote_trigger_file_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the promote_trigger_file parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'promote_trigger_file'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)promote_trigger_file:.*'
-        state: absent
-      when: promote_trigger_file_output.stdout | length > 0
-  when: pg_old_version|int <= 15 and pg_new_version|int >= 16
-
-- block: # vacuum_defer_cleanup_age (removed in the PG 16)
-    # check if the vacuum_defer_cleanup_age parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'vacuum_defer_cleanup_age' parameter is specified"
-      ansible.builtin.command: grep vacuum_defer_cleanup_age {{ patroni_config_file }}
-      register: vacuum_defer_cleanup_age_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the vacuum_defer_cleanup_age parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'vacuum_defer_cleanup_age'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)vacuum_defer_cleanup_age:.*'
-        state: absent
-      when: vacuum_defer_cleanup_age_output.stdout | length > 0
-  when: pg_old_version|int <= 15 and pg_new_version|int >= 16
-
-- block: # db_user_namespace (removed in the PG 17)
-    # check if the db_user_namespace parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'db_user_namespace' parameter is specified"
-      ansible.builtin.command: grep db_user_namespace {{ patroni_config_file }}
-      register: db_user_namespace_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the db_user_namespace parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'db_user_namespace'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)db_user_namespace:.*'
-        state: absent
-      when: db_user_namespace_output.stdout | length > 0
-  when: pg_old_version|int <= 16 and pg_new_version|int >= 17
-
-- block: # old_snapshot_threshold (removed in the PG 17)
-    # check if the old_snapshot_threshold parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'old_snapshot_threshold' parameter is specified"
-      ansible.builtin.command: grep old_snapshot_threshold {{ patroni_config_file }}
-      register: old_snapshot_threshold_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the old_snapshot_threshold parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'old_snapshot_threshold'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)old_snapshot_threshold:.*'
-        state: absent
-      when: old_snapshot_threshold_output.stdout | length > 0
-  when: pg_old_version|int <= 16 and pg_new_version|int >= 17
-
-- block: # trace_recovery_messages (removed in the PG 17)
-    # check if the trace_recovery_messages parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'trace_recovery_messages' parameter is specified"
-      ansible.builtin.command: grep trace_recovery_messages {{ patroni_config_file }}
-      register: trace_recovery_messages_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the trace_recovery_messages parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'trace_recovery_messages'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)trace_recovery_messages:.*'
-        state: absent
-      when: trace_recovery_messages_output.stdout | length > 0
-  when: pg_old_version|int <= 16 and pg_new_version|int >= 17
-
-- block: # ssl_ecdh_curve (removed in the PG 18)
-    # check if the ssl_ecdh_curve parameter is specified in the patroni.yml
-    - name: "Edit patroni.yml | check if the 'ssl_ecdh_curve' parameter is specified"
-      ansible.builtin.command: grep ssl_ecdh_curve {{ patroni_config_file }}
-      register: ssl_ecdh_curve_output
-      changed_when: false
-      failed_when: false
-
-    # if defined, remove the ssl_ecdh_curve parameter from the patroni.yml
-    - name: "Edit patroni.yml | remove parameter: 'ssl_ecdh_curve'"
-      ansible.builtin.lineinfile:
-        path: "{{ patroni_config_file }}"
-        regexp: '^(\s*)ssl_ecdh_curve:.*'
-        state: absent
-      when: ssl_ecdh_curve_output.stdout | length > 0
-  when: pg_old_version|int <= 17 and pg_new_version|int >= 18
-
-# TODO: Prepare the parameters for PostgreSQL 19 and etc.
+- name: "Edit patroni.yml | remove obsolete settings for PostgreSQL 19"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '(?i)^\s*(escape_string_warning|io_workers|standard_conforming_strings):'
+    state: absent
+  when: pg_old_version | int < 19 and pg_new_version | int >= 19
 
 # To support upgrades in the Patroni standby cluster.
 - name: "Edit patroni.yml | remove parameter: standby_cluster (if exists)"
