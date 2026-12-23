@@ -119,6 +119,41 @@
           ansible.builtin.assert:
             that: "'requires a superuser password' in ansible_failed_result.msg"
 
+    - name: Reject a password rule shadowing local peer access
+      block:
+        - name: Check HBA ordering before reload
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            patroni_postgresql_use_pg_rewind: false
+            postgresql_pg_hba:
+              - { type: local, database: all, user: all, address: "", method: scram-sha-256 }
+              - { type: local, database: all, user: postgres, address: "", method: peer }
+
+        - name: Fail if the shadowed peer rule passed
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted password authentication without a password.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'first matching local rule' in ansible_failed_result.msg"
+
+    - name: Check local peer access with a mapped role
+      ansible.builtin.assert:
+        that:
+          - rules | vitabaks.autobase.allows_local_peer('admin', mappings)
+          - not (rules | vitabaks.autobase.allows_local_peer('admin', []))
+          - not (rules | vitabaks.autobase.allows_local_peer('other', mappings))
+      vars:
+        rules:
+          - { type: host, database: all, user: all, address: "127.0.0.1/32", method: reject }
+          - { type: local, database: app, user: all, address: "", method: scram-sha-256 }
+          - { type: local, database: all, user: app, address: "", method: reject }
+          - { type: local, database: postgres, user: admin, address: "", method: peer, options: map=admins }
+        mappings:
+          - { mapname: admins, system_username: postgres, pg_username: admin }
+
     - name: Generate independent credentials with rewind disabled
       ansible.builtin.include_role:
         name: vitabaks.autobase.pre_checks
