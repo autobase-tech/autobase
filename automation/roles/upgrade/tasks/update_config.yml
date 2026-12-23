@@ -225,12 +225,56 @@
       when: ssl_ecdh_curve_output.stdout | length > 0
   when: pg_old_version|int <= 17 and pg_new_version|int >= 18
 
-- name: "Edit patroni.yml | remove parameters dropped in PostgreSQL 19"
-  ansible.builtin.lineinfile:
-    path: "{{ patroni_config_file }}"
-    regexp: '^\s*(escape_string_warning|io_workers):'
-    state: absent
-  when: pg_old_version | int < 19 and pg_new_version | int >= 19
+- block: # escape_string_warning (removed in PG 19)
+    # check if the escape_string_warning parameter is specified in the patroni.yml
+    - name: "Edit patroni.yml | check if the 'escape_string_warning' parameter is specified"
+      ansible.builtin.command: grep -i '^[[:space:]]*escape_string_warning:' {{ patroni_config_file }}
+      register: escape_string_warning_output
+      changed_when: false
+      failed_when: false
+
+    # if defined, remove the escape_string_warning parameter from the patroni.yml
+    - name: "Edit patroni.yml | remove parameter: 'escape_string_warning'"
+      ansible.builtin.lineinfile:
+        path: "{{ patroni_config_file }}"
+        regexp: '(?i)^\s*escape_string_warning:.*'
+        state: absent
+      when: escape_string_warning_output.stdout | length > 0
+  when: pg_old_version|int <= 18 and pg_new_version|int >= 19
+
+- block: # io_workers (removed in PG 19)
+    # check if the io_workers parameter is specified in the patroni.yml
+    - name: "Edit patroni.yml | check if the 'io_workers' parameter is specified"
+      ansible.builtin.command: grep -i '^[[:space:]]*io_workers:' {{ patroni_config_file }}
+      register: io_workers_output
+      changed_when: false
+      failed_when: false
+
+    # if defined, remove the io_workers parameter from the patroni.yml
+    - name: "Edit patroni.yml | remove parameter: 'io_workers'"
+      ansible.builtin.lineinfile:
+        path: "{{ patroni_config_file }}"
+        regexp: '(?i)^\s*io_workers:.*'
+        state: absent
+      when: io_workers_output.stdout | length > 0
+  when: pg_old_version|int <= 18 and pg_new_version|int >= 19
+
+- block: # standard_conforming_strings (always on in PG 19)
+    # check if the standard_conforming_strings parameter is specified in the patroni.yml
+    - name: "Edit patroni.yml | check if the 'standard_conforming_strings' parameter is specified"
+      ansible.builtin.command: grep -i '^[[:space:]]*standard_conforming_strings:' {{ patroni_config_file }}
+      register: standard_conforming_strings_output
+      changed_when: false
+      failed_when: false
+
+    # if defined, remove the standard_conforming_strings parameter from the patroni.yml
+    - name: "Edit patroni.yml | remove parameter: 'standard_conforming_strings'"
+      ansible.builtin.lineinfile:
+        path: "{{ patroni_config_file }}"
+        regexp: '(?i)^\s*standard_conforming_strings:.*'
+        state: absent
+      when: standard_conforming_strings_output.stdout | length > 0
+  when: pg_old_version|int <= 18 and pg_new_version|int >= 19
 
 # To support upgrades in the Patroni standby cluster.
 - name: "Edit patroni.yml | remove parameter: standby_cluster (if exists)"
