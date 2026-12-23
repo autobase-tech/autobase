@@ -7,7 +7,9 @@
       become: true
       become_user: root
       ansible.builtin.copy:
-        content: |
+        # Emit an empty string without a password. An empty template renders as None.
+        content: |-
+          {{ '' -}}
           {% if _pgpass_password | length > 0 %}
           *:*:*:{{ _pgpass_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
