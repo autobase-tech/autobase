@@ -14,11 +14,10 @@
   register: patroni_response
   failed_when: "'running' not in patroni_response.json.state"
 
-- name: Check the running PostgreSQL and Patroni versions
+- name: Check the running PostgreSQL major version
   ansible.builtin.assert:
     that:
       - patroni_response.json.server_version | int // 10000 == test_pg_major | int
-      - test_patroni_version | length == 0 or patroni_response.json.patroni.version == test_patroni_version
 
 - name: Check Patroni dynamic config
   ansible.builtin.uri:

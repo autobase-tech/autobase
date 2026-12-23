@@ -15,34 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - distro: ubuntu2604
-            tag: latest
-            namespace: geerlingguy
-          - distro: rockylinux10
-            tag: latest
-            namespace: geerlingguy
-          - distro: ubuntu2604
-            tag: latest
-            namespace: geerlingguy
-            scenario: default
-            pg: 19
-          - distro: ubuntu2404
-            tag: latest
-            namespace: geerlingguy
-            scenario: unsharded
-            pg: 19
-            patroni: "5.0.0"
-          - distro: ubuntu2404
-            tag: latest
-            namespace: geerlingguy
-            scenario: redeploy
-            pg: 19
-          - distro: ubuntu2404
-            tag: latest
-            namespace: geerlingguy
-            scenario: pg_upgrade
-            pg: 19
+        include:
+          - { distro: ubuntu2604, scenario: default, pg: 18 }
+          - { distro: rockylinux10, scenario: default, pg: 18 }
+          - { distro: ubuntu2604, scenario: default, pg: 19 }
+          - { distro: ubuntu2404, scenario: unsharded, pg: 19 }
+          - { distro: ubuntu2404, scenario: redeploy, pg: 19, min_patroni: "5.0.0" }
+          - { distro: ubuntu2404, scenario: pg_upgrade, pg: 19 }
 
     steps:
       - name: Set TERM environment variable
@@ -62,11 +41,11 @@ jobs:
       - name: Run Molecule tests
         run: make molecule-test-scenario
         env:
-          MOLECULE_SCENARIO: ${{ matrix.config.scenario || 'default' }}
-          TEST_PG_MAJOR: ${{ matrix.config.pg || 18 }}
-          TEST_PATRONI_VERSION: ${{ matrix.config.patroni }}
+          MOLECULE_SCENARIO: ${{ matrix.scenario }}
+          TEST_PG_MAJOR: ${{ matrix.pg }}
+          TEST_MIN_PATRONI: ${{ matrix.min_patroni }}
           PY_COLORS: "1"
           ANSIBLE_FORCE_COLOR: "1"
-          IMAGE_DISTRO: ${{ matrix.config.distro }}
-          IMAGE_TAG: ${{ matrix.config.tag }}
-          IMAGE_NAMESPACE: ${{ matrix.config.namespace }}
+          IMAGE_DISTRO: ${{ matrix.distro }}
+          IMAGE_TAG: latest
+          IMAGE_NAMESPACE: geerlingguy

@@ -45,23 +45,8 @@
       run_once: true # noqa run-once
 
     # Extension Auto-Setup
-    - name: Set variables for Extensions test
-      ansible.builtin.set_fact:
-        enable_timescale: true
-        enable_pg_repack: true
-        enable_pg_cron: true
-        enable_pgaudit: true
-        enable_pgvector: true
-        enable_postgis: true
-        enable_pgrouting: true
-        enable_pg_wait_sampling: true
-        enable_pg_stat_kcache: true
-        enable_pg_partman: true
-        enable_pgvectorscale: "{{ true if ansible_os_family == 'Debian' else false }}" # pgvectorscale packages are available only for Debian-based disros.
-        # create extension
-        postgresql_extensions:
-          - { ext: "vector", db: "postgres" }
-        #  - { ext: "vectorscale", db: "postgres" }
+    - name: Configure extensions for the target PostgreSQL version
+      ansible.builtin.import_tasks: ../tests/extensions.yml
 
     # Consul package for OracleLinux missing in HashiCorp repository
     # Only the installation of a binary file is supported

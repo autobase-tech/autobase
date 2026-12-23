@@ -78,23 +78,8 @@
         postgresql_data_dir: "/pgdata/{{ postgresql_version }}/main"
         postgresql_wal_dir: "/pgwal/{{ postgresql_version }}/pg_wal"
 
-    - name: Set variables for Extensions test
-      ansible.builtin.set_fact:
-        enable_timescale: true
-        enable_pg_repack: true
-        enable_pg_cron: true
-        enable_pgaudit: true
-        enable_pgvector: true
-        enable_postgis: true
-        enable_pgrouting: true
-        enable_pg_wait_sampling: true
-        enable_pg_stat_kcache: true
-        enable_pg_partman: true
-        enable_pgvectorscale: "{{ true if ansible_os_family == 'Debian' else false }}" # pgvectorscale packages are available only for Debian-based disros.
-        # create extension
-        postgresql_extensions:
-          - { ext: "vector", db: "postgres" }
-        #  - { ext: "vectorscale", db: "postgres" }
+    - name: Configure extensions for the target PostgreSQL version
+      ansible.builtin.import_tasks: ../tests/extensions.yml
 
     - name: Set variables for PostgreSQL Cluster update test
       ansible.builtin.set_fact:

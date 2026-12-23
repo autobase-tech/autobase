@@ -1,0 +1,18 @@
+---
+- name: Set variables for Extensions test
+  ansible.builtin.set_fact:
+    # TimescaleDB and pgvectorscale publish packages through PG18. Upgrades need both majors.
+    enable_timescale: "{{ test_pg_major | int <= 18 }}"
+    enable_pgvectorscale: "{{ ansible_os_family == 'Debian' and test_pg_major | int <= 18 }}"
+    enable_pg_repack: true
+    enable_pg_cron: true
+    enable_pgaudit: true
+    enable_pgvector: true
+    enable_postgis: true
+    enable_pgrouting: true
+    enable_pg_wait_sampling: true
+    enable_pg_stat_kcache: true
+    enable_pg_partman: true
+    # create extension
+    postgresql_extensions:
+      - { ext: "vector", db: "postgres" }

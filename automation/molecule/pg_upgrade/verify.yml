@@ -1,0 +1,9 @@
+---
+- name: Molecule.pg_upgrade.verify
+  hosts: all
+  gather_facts: true
+  roles:
+    - vitabaks.autobase.common
+  tasks:
+    - name: Verify the running cluster
+      ansible.builtin.import_tasks: ../tests/cluster_health.yml

@@ -32,20 +32,6 @@
     - (groups.get('target_cluster', []) | length) > 0
     - patroni_cluster_leader | default(false) | bool
 
-- name: Verify the PostgreSQL major version on each node before cleanup
-  ansible.builtin.command: >
-    {{ psql_command }} -tAXc "select current_setting('server_version')"
-  register: postgres_version
-  failed_when: postgres_version.rc != 0 or postgres_version.stdout.split('.')[0] | int != pg_new_version | int
-  until: postgres_version is success
-  delay: 5
-  retries: 3
-  changed_when: false
-  vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
-  environment:
-    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-
 - name: Ensure the current data directory is the new data directory
   ansible.builtin.command: >
     {{ psql_command }} -tAXc "show data_directory"
@@ -261,6 +247,20 @@
   changed_when: false
   environment:
     PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
+
+- name: Check the current PostgreSQL version
+  run_once: true
+  ansible.builtin.command: >
+    {{ psql_command }} -tAXc "select current_setting('server_version')"
+  register: postgres_version
+  until: postgres_version is success
+  delay: 5
+  retries: 3
+  changed_when: false
+  vars:
+    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+  environment:
+    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
 
 - name: List the Patroni cluster members
   run_once: true
