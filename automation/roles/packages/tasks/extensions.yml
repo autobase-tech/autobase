@@ -122,6 +122,8 @@
       postgresql-{{ pg_version | default(postgresql_version) }}-postgis-3
       {% elif ansible_os_family == 'RedHat' and pg_version | default(postgresql_version) | int == 12 %}
       postgis34_{{ pg_version | default(postgresql_version) }}
+      {% elif pg_version | default(postgresql_version) | int == 19 %}
+      postgis{{ postgis_version | default('37') }}_19
       {% else %}
       postgis{{ postgis_version | default('36') }}_{{ pg_version | default(postgresql_version) }}
       {% endif %}
