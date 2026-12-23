@@ -32,7 +32,7 @@
         dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
           else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
         consul_node_role: server # if dcs_type: "consul"
-        postgresql_version: "{{ test_pg_major | int - 1 }}"
+        postgresql_version: 18 # redefine the version to install for the upgrade test
         pgbouncer_processes: 4 # Test multiple pgbouncer processes (so_reuseport)
         # Use low memory settings to allow testing on machines with limited RAM (e.g. 8 GB).
         # 128MB shared_buffers and 512MB effective_cache_size are safe minimums for a
@@ -45,8 +45,23 @@
       run_once: true # noqa run-once
 
     # Extension Auto-Setup
-    - name: Configure extensions for the target PostgreSQL version
-      ansible.builtin.import_tasks: ../tests/extensions.yml
+    - name: Set variables for Extensions test
+      ansible.builtin.set_fact:
+        enable_timescale: false # TODO: no PostgreSQL 19 packages yet
+        enable_pg_repack: true
+        enable_pg_cron: true
+        enable_pgaudit: true
+        enable_pgvector: true
+        enable_postgis: true
+        enable_pgrouting: true
+        enable_pg_wait_sampling: true
+        enable_pg_stat_kcache: true
+        enable_pg_partman: true
+        enable_pgvectorscale: false # TODO: no PostgreSQL 19 packages yet
+        # create extension
+        postgresql_extensions:
+          - { ext: "vector", db: "postgres" }
+        #  - { ext: "vectorscale", db: "postgres" }
 
     # Consul package for OracleLinux missing in HashiCorp repository
     # Only the installation of a binary file is supported
@@ -65,8 +80,8 @@
 
     - name: Set variables for PostgreSQL upgrade test
       ansible.builtin.set_fact:
-        pg_old_version: "{{ postgresql_version }}"
-        pg_new_version: "{{ test_pg_major | int }}"
+        pg_old_version: 18
+        pg_new_version: 19
 
     - name: Add repository GPG key
       ansible.builtin.command: "rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-{{ ansible_distribution_major_version }}"

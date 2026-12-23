@@ -90,11 +90,6 @@ Autobase supports the following Linux distributions and CPU architectures.
 Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18, 19.
 
 Available PostgreSQL versions depend on the operating system and package repositories.
-Set `postgresql_version: 19` to deploy PostgreSQL 19. The default remains 18.
-Check extension packages before deploying or upgrading. TimescaleDB and pgvectorscale are tested through PostgreSQL 18.
-
-The PostgreSQL 19 redeployment test uses the default DEB installation and checks for Patroni 5.0.0 or later.
-Before upgrading Patroni, review the [5.0.0 release notes](https://github.com/patroni/patroni/blob/v5.0.0/docs/releases.rst#version-500) and [upgrade instructions](https://github.com/patroni/patroni/blob/v5.0.0/docs/installation.rst#upgrading).
 
 ### Automated Deployment Tests
 

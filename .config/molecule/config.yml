@@ -11,7 +11,6 @@ provisioner:
     group_vars:
       all:
         cluster_name: "test-pgcluster"
-        test_pg_major: "${TEST_PG_MAJOR:-18}"
   config_options:
     defaults:
       display_skipped_hosts: false

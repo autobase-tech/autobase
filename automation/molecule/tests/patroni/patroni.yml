@@ -17,7 +17,8 @@
 - name: Check the running PostgreSQL major version
   ansible.builtin.assert:
     that:
-      - patroni_response.json.server_version | int // 10000 == test_pg_major | int
+      - patroni_response.json.server_version | int // 10000 == test_postgresql_version | int
+    success_msg: "PostgreSQL {{ patroni_response.json.server_version }}, Patroni {{ patroni_response.json.patroni.version }}"
 
 - name: Check Patroni dynamic config
   ansible.builtin.uri:

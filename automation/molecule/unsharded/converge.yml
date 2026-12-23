@@ -32,7 +32,7 @@
         dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
           else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
         consul_node_role: server # if dcs_type: "consul"
-        postgresql_version: "{{ test_pg_major | int }}"
+        postgresql_version: 19
         postgresql_locale_provider: "{{ ['', 'libc', 'icu', 'builtin'] | random }}"
         postgresql_icu_locale: "{{ ['und', 'en-US'] | random }}"
         postgresql_builtin_locale: "{{ ['C', 'C.UTF-8', 'PG_UNICODE_FAST'] | random }}"
@@ -102,8 +102,23 @@
         postgresql_data_dir: "/pgdata/{{ postgresql_version }}/main"
         postgresql_wal_dir: "/pgwal/{{ postgresql_version }}/pg_wal"
 
-    - name: Configure extensions for the target PostgreSQL version
-      ansible.builtin.import_tasks: ../tests/extensions.yml
+    - name: Set variables for Extensions test
+      ansible.builtin.set_fact:
+        enable_timescale: false # TODO: no PostgreSQL 19 packages yet
+        enable_pg_repack: true
+        enable_pg_cron: true
+        enable_pgaudit: true
+        enable_pgvector: true
+        enable_postgis: true
+        enable_pgrouting: true
+        enable_pg_wait_sampling: true
+        enable_pg_stat_kcache: true
+        enable_pg_partman: true
+        enable_pgvectorscale: false # TODO: no PostgreSQL 19 packages yet
+        # create extension
+        postgresql_extensions:
+          - { ext: "vector", db: "postgres" }
+        #  - { ext: "vectorscale", db: "postgres" }
 
     - name: Set variables for PostgreSQL Cluster update test
       ansible.builtin.set_fact:
