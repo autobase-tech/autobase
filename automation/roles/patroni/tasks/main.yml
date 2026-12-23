@@ -552,7 +552,7 @@
           become_user: postgres
           ansible.builtin.command: >-
             {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
-            -h {{ postgresql_login_host | quote }}
+            -h {{ postgresql_login_host }}
           register: pg_isready_result
           until: pg_isready_result.rc == 0
           retries: 30
@@ -633,7 +633,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -790,7 +790,7 @@
 
         - name: Wait for PostgreSQL recovery to complete (WAL apply)
           ansible.builtin.command: >-
-            {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+            {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
             -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
             -tAXc "select pg_is_in_recovery()"
           environment:
@@ -899,7 +899,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:
@@ -937,7 +937,7 @@
       become_user: postgres
       ansible.builtin.command: >-
         {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
-        -h {{ postgresql_login_host | quote }}
+        -h {{ postgresql_login_host }}
       register: pg_isready_result
       until: pg_isready_result.rc == 0
       retries: "{{ pg_isready_retries | default(1000) }}"
@@ -1007,7 +1007,7 @@
 - block: # PITR (custom bootstrap) - password reset for PostgreSQL users
     - name: Make sure the Master is not in recovery mode
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:

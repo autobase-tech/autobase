@@ -1,7 +1,7 @@
 ---
 - name: Get a list of old PostgreSQL extensions
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
     -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d {{ pg_target_dbname }} -tAXc
     "select extname from pg_extension e
     join pg_available_extensions ae on extname = ae.name
@@ -26,7 +26,7 @@
 # excluding: 'pg_repack' (is exists), as it requires re-creation to update
 - name: Update old PostgreSQL extensions
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
     -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d {{ pg_target_dbname }} -tAXc
     "ALTER EXTENSION {{ item }} UPDATE"
   environment:
@@ -46,7 +46,7 @@
     # excluding: 'pg_stat_statements', because extension pg_stat_kcache depends on it (will be re-created)
     - name: Update old PostgreSQL extensions
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d {{ pg_target_dbname }} -tAXc
         "ALTER EXTENSION {{ item }} UPDATE"
       environment:
@@ -58,7 +58,7 @@
     # re-create 'pg_stat_statements' and 'pg_stat_kcache' if an update is required
     - name: Recreate old pg_stat_statements and pg_stat_kcache extensions to update
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d {{ pg_target_dbname }} -tAXc
         "DROP EXTENSION pg_stat_statements CASCADE;
         CREATE EXTENSION pg_stat_statements;
@@ -75,7 +75,7 @@
 # re-create the 'pg_repack' if it exists and an update is required
 - name: Recreate old pg_repack extension to update
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
     -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d {{ pg_target_dbname }} -tAXc
     "DROP EXTENSION pg_repack;
     CREATE EXTENSION pg_repack;"

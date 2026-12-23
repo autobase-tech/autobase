@@ -40,7 +40,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

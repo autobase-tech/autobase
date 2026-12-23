@@ -42,7 +42,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "SELECT concat('\"', usename, '\" \"', passwd, '\"') FROM pg_shadow where usename != '{{ patroni_replication_username }}'"
       environment:
         PGPASSFILE: "{{ hostvars[groups.master[0]]._postgresql_cli_passfile_path }}"
@@ -88,7 +88,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
         -d {{ pgbouncer_auth_dbname }} -tAXc
         "select exists(select proname from pg_proc where proname='user_search')"
       environment:
@@ -100,7 +100,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
         -d {{ pgbouncer_auth_dbname }} -tAXc
         "CREATE FUNCTION user_search(uname TEXT) RETURNS TABLE (usename name, passwd text) AS
         $$

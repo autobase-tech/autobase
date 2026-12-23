@@ -102,7 +102,7 @@
 - name: Update the PostgreSQL configuration on target to apply pg_hba.conf changes
   ansible.builtin.command: "{{ psql_command }} -tAXc 'select pg_reload_conf()'"
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['target_cluster']

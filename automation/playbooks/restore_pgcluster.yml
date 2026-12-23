@@ -241,7 +241,7 @@
         end"
       vars:
         psql_command: >-
-          {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
+          {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
       register: postgresql_log_file_result

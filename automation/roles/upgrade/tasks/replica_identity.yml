@@ -13,7 +13,7 @@
   register: pg_replica_identity_nothing
   changed_when: false
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
 
@@ -48,7 +48,7 @@
   register: pg_replica_identity_default
   changed_when: false
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
 
@@ -75,7 +75,7 @@
         label: "{{ item }}"
       when: pg_allow_replica_identity_full | bool
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: pg_replica_identity_default.stdout | default('') | length > 0

@@ -26,7 +26,7 @@
   vars:
     source_primary_host: "{{ logical_source_primary }}"
     delegate_host: "{{ (source_primary_host | length > 0) | ternary(source_primary_host, inventory_hostname) }}" # to avoid error with empty host
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   when:
     - (pg_wal_keep_gigabytes | default('100') | string) != 'none'
     - (groups.get('target_cluster', []) | length) > 0
@@ -42,7 +42,7 @@
   changed_when: false
   ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
 
@@ -258,7 +258,7 @@
   retries: 3
   changed_when: false
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
 

@@ -362,7 +362,7 @@
 
         - name: Check the current PostgreSQL version
           ansible.builtin.command: >
-            psql -h {{ postgresql_login_host | quote }}
+            psql -h {{ postgresql_login_host }}
             -p {{ postgresql_port | default(5432) }}
             -U {{ patroni_superuser_username | default('postgres') }}
             -d postgres

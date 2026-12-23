@@ -2,7 +2,7 @@
 - name: "Pause WAL replay (recovery) on the target cluster replicas"
   ansible.builtin.command: "{{ psql_command }} -tAXc 'select pg_wal_replay_pause()'"
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups.get('secondary', [])
@@ -24,7 +24,7 @@
   poll: 0
   register: checkpoint_result
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
