@@ -52,7 +52,9 @@
     # Extension Auto-Setup
     - name: Set variables for Extensions test
       ansible.builtin.set_fact:
-        enable_timescale: "{{ pg_new_version | int <= 18 }}"
+        enable_timescale: >-
+          {{ pg_old_version | int in test_timescaledb_pg_versions
+             and pg_new_version | int in test_timescaledb_pg_versions }}
         enable_pg_repack: true
         enable_pg_cron: true
         enable_pgaudit: true
@@ -62,7 +64,9 @@
         enable_pg_wait_sampling: true
         enable_pg_stat_kcache: true
         enable_pg_partman: true
-        enable_pgvectorscale: "{{ ansible_os_family == 'Debian' and pg_new_version | int <= 18 }}"
+        enable_pgvectorscale: >-
+          {{ ansible_os_family == 'Debian' and pg_old_version | int in test_pgvectorscale_pg_versions
+             and pg_new_version | int in test_pgvectorscale_pg_versions }}
         # create extension
         postgresql_extensions:
           - { ext: "vector", db: "postgres" }
