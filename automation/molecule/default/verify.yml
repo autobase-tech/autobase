@@ -50,6 +50,7 @@
         - ../tests/patroni/*.yml
         - ../tests/postgres/*.yml
         - ../tests/roles/deploy_finish/main.yml
+        - ../tests/roles/netdata/main.yml
         - ../tests/roles/patroni/main.yml
         - ../tests/roles/pre_checks/main.yml
         - ../tests/roles/prometheus_exporters/main.yml
@@ -94,3 +95,6 @@
       retries: 12
       delay: 5
       when: shard_id == 1 and patroni_response.status == 200
+
+- name: Test PostgreSQL administrative connections
+  ansible.builtin.import_playbook: ../tests/peer_auth.yml

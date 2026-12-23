@@ -27,6 +27,9 @@
         mode: u=wrx,g=rx,o=r,+x
       notify: restart netdata
 
+    - name: Configure PostgreSQL monitoring
+      ansible.builtin.import_tasks: postgresql.yml
+
     - name: Configure PgBouncer monitoring
       ansible.builtin.import_tasks: pgbouncer.yml
 

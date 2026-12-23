@@ -165,6 +165,7 @@
   when:
     - (cluster_scaling is not defined or not cluster_scaling | bool)
     - not pgbouncer_auth_user|bool
+    - patroni_manage_superuser_password | bool
   tags: pgbouncer
 
 - block:

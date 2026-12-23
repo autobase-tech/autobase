@@ -43,7 +43,7 @@
   changed_when: false
   register: pg_install_user
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
@@ -90,7 +90,7 @@
   changed_when: false
   register: pg_settings
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
@@ -112,16 +112,18 @@
   vars:
     pg_source_settings: "{{ hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json }}"
 
+# pg_upgrade starts the new cluster with a copy of the old pg_hba.conf, which may require a password.
 - name: Create temporary password file for install user
   ansible.builtin.copy:
     dest: "{{ postgresql_home_dir }}/.pg_install_user_password"
     content: "{{ pg_install_user_password }}"
     mode: "0600"
   no_log: true
-  when: pg_install_user_password is defined
+  when: pg_install_user_password | length > 0
 
 # for Debian based use pg_createcluster, if the PostgreSQL configuration is not located in the data directory.
 # Note: Patroni failure is possible if the default postgresql config files are missing in the /etc/postgresql/...
+# pg_createcluster uses peer for local connections by default. It only works for the "postgres" install user.
 - name: Initialize new PostgreSQL data directory with default config files
   ansible.builtin.command: >-
     /usr/bin/pg_createcluster {{ pg_new_version }} {{ postgresql_cluster_name }}
@@ -140,8 +142,12 @@
     {% if pg_new_version | int >= 16 %}
     --set wal_level={{ (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).wal_level }}
     {% endif %}
-    {% if pg_install_user_password is defined %}
+    {% if pg_install_user_password | length > 0 %}
     --pwfile="{{ postgresql_home_dir }}/.pg_install_user_password"
+    {% if hostvars[patroni_shard_primaries[0]].pg_install_user.stdout != 'postgres' %}
+    --auth-local {{ postgresql_password_encryption_algorithm }}
+    --auth-host {{ postgresql_password_encryption_algorithm }}
+    {% endif %}
     {% endif %}
     {% if (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).data_checksums == 'on' %}
     --data-checksums
@@ -169,7 +175,7 @@
     {% if pg_new_version | int >= 16 %}
     --set wal_level={{ (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).wal_level }}
     {% endif %}
-    {% if pg_install_user_password is defined %}
+    {% if pg_install_user_password | length > 0 %}
     --pwfile={{ postgresql_home_dir }}/.pg_install_user_password
     {% endif %}
     {% if (pg_settings.stdout | from_json).data_checksums == 'on' %}
@@ -185,4 +191,4 @@
   ansible.builtin.file:
     path: "{{ postgresql_home_dir }}/.pg_install_user_password"
     state: absent
-  when: pg_install_user_password is defined
+  when: pg_install_user_password | length > 0

@@ -12,6 +12,8 @@
   failed_when: not is_listening
 
 - name: Try to connect to PostgreSQL
+  become: true
+  become_user: postgres
   postgresql_ping:
     login_unix_socket: "{{ postgresql_unix_socket_dir }}"
     login_port: "{{ postgresql_port }}"
@@ -20,6 +22,8 @@
 
 # The default scenario randomly selects the locale provider (see default/converge.yml).
 - name: Get the locale provider of the template databases
+  become: true
+  become_user: postgres
   community.postgresql.postgresql_query:
     query: "SELECT datname, datlocprovider, datlocale FROM pg_database WHERE datname IN ('template0', 'template1') ORDER BY datname"
     login_unix_socket: "{{ postgresql_unix_socket_dir }}"

@@ -9,7 +9,7 @@
   changed_when: false
   failed_when: false
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -39,7 +39,7 @@
   retries: 3
   ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -56,7 +56,7 @@
   changed_when: false
   failed_when: false
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -67,7 +67,7 @@
   ansible.builtin.command: >
     {{ psql_command }} -tAXc "drop table IF EXISTS test_replication"
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:

@@ -89,8 +89,10 @@
     - inventory_hostname == standby_config_host | default('')
 
 - name: Update PostgreSQL configuration on source cluster to apply pg_hba.conf changes
+  become: true
+  become_user: postgres
   ansible.builtin.command: >-
-    {{ pg_bin_dir }}/psql -h 127.0.0.1 -p {{ pg_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ pg_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ pg_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select pg_reload_conf()"
   delegate_to: "{{ item }}"
   loop: "{{ groups.get(standby_source_group | default(''), []) }}"

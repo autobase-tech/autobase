@@ -18,7 +18,7 @@
   become_user: postgres
   ansible.builtin.command: >
     {{ postgresql_bin_dir }}/psql
-    -h 127.0.0.1
+    -h {{ postgresql_login_host }}
     -p {{ postgresql_port }}
     -U {{ patroni_superuser_username }}
     -d postgres
@@ -37,7 +37,7 @@
   become_user: postgres
   ansible.builtin.command: >
     {{ postgresql_bin_dir }}/psql
-    -h 127.0.0.1
+    -h {{ postgresql_login_host }}
     -p {{ postgresql_port }}
     -U {{ patroni_superuser_username }}
     -d postgres
@@ -107,7 +107,7 @@
             replica_sync: "{{ haproxy_listen_port.replicas_sync if synchronous_mode | bool and haproxy_replicas_sync_enabled | bool else omit }}"
             replica_async: "{{ haproxy_listen_port.replicas_async if synchronous_mode | bool and haproxy_replicas_async_enabled | bool else omit }}"
           superuser: "{{ superuser_username }}"
-          password: "{{ superuser_password }}"
+          password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
       register: connection_info_vip_haproxy
       when: with_haproxy_load_balancing | bool
 
@@ -119,7 +119,7 @@
           address: "{{ cluster_vip }}"
           port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
           superuser: "{{ superuser_username }}"
-          password: "{{ superuser_password }}"
+          password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
       register: connection_info_vip_direct
       when: not with_haproxy_load_balancing | bool
   ignore_errors: true
@@ -148,7 +148,7 @@
             replica_sync: "{{ haproxy_listen_port.replicas_sync if synchronous_mode | bool and haproxy_replicas_sync_enabled | bool else omit }}"
             replica_async: "{{ haproxy_listen_port.replicas_async if synchronous_mode | bool and haproxy_replicas_async_enabled | bool else omit }}"
           superuser: "{{ superuser_username }}"
-          password: "{{ superuser_password }}"
+          password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
       register: connection_info_local_haproxy
       when: with_haproxy_load_balancing | bool
 
@@ -161,7 +161,7 @@
           address: "{{ postgres_ip_addresses }}"
           port: "{{ database_port }}"
           superuser: "{{ superuser_username }}"
-          password: "{{ superuser_password }}"
+          password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
           connection_string: >-
             {{ ({'pgdog': libpq_postgres_uri ~ '?target_session_attrs=any&connect_timeout=3'}
                if pgdog_install | bool else {
@@ -225,7 +225,7 @@
            } }}
       port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_consul
   ignore_errors: true
   vars:
@@ -253,7 +253,7 @@
            } }}
       port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_aws_nlb
   ignore_errors: true
   vars:
@@ -282,7 +282,7 @@
            } }}
       port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_gcp
   ignore_errors: true
   vars:
@@ -312,7 +312,7 @@
            } }}
       port: "{{ connection_pooler_port if connection_pooler_enabled | bool else postgresql_port }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_azure
   ignore_errors: true
   vars:
@@ -343,7 +343,7 @@
            } }}
       port: "{{ digital_ocean_load_balancer_port | default(database_port) }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_digitalocean
   ignore_errors: true
   vars:
@@ -371,7 +371,7 @@
            } }}
       port: "{{ hetzner_load_balancer_port | default(database_port) }}"
       superuser: "{{ superuser_username }}"
-      password: "{{ superuser_password }}"
+      password: "{{ superuser_password if patroni_manage_superuser_password | bool else omit }}"
   register: connection_info_hetzner
   ignore_errors: true
   vars:

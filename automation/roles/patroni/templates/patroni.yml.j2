@@ -172,6 +172,8 @@ bootstrap:
     {% endif %}
 
   initdb:  # List options to be passed on to initdb
+    - auth-local: {{ 'peer' if patroni_superuser_username == 'postgres' else postgresql_password_encryption_algorithm }}
+    - auth-host: {{ postgresql_password_encryption_algorithm }}
     - encoding: {{ postgresql_encoding }}
     - locale: {{ postgresql_locale }}
   {% if postgresql_locale_provider | default('') | length > 0 %}
@@ -195,7 +197,7 @@ bootstrap:
 postgresql:
   listen: {{ postgresql_listen_addr }}:{{ postgresql_port }}
   connect_address: {{ postgresql_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}:{{ postgresql_port }}
-{% if patroni_use_unix_socket | default(false) %}
+{% if patroni_use_unix_socket | default(false) | bool %}
   use_unix_socket: true
 {% endif %}
 {% if patroni_use_unix_socket_repl | default(false) %}
@@ -218,7 +220,9 @@ postgresql:
 {% endfor %}
     superuser:
       username: {{ patroni_superuser_username }}
+{% if patroni_manage_superuser_password %}
       password: "{{ patroni_superuser_password }}"
+{% endif %}
 {% for parameter in patroni_superuser_auth_options %}
 {%   if parameter.option == 'sslrootcert' and parameter.value | length > 0 %}
       {{ parameter.option }}: {{ parameter.value }}

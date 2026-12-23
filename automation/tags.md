@@ -117,6 +117,7 @@
 - - netdata_pgbackrest
 - - netdata_pgbouncer
 - - netdata_pgdog
+- - netdata_postgresql
 - prometheus_exporters
 - - prometheus_exporters_install
 - - prometheus_exporters_conf

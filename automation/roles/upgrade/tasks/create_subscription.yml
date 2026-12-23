@@ -8,7 +8,7 @@
     from pg_subscription where subdbid = (select oid from pg_database where datname = current_database())
     and subenabled"
   vars:
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -27,7 +27,8 @@
         {% endif %}
         {{ psql_command }} -d {{ dbname }} -tAXc "create subscription {{ subscription_name }}
         connection 'host={{ publisher_primary_host_addr }} port={{ postgresql_port }}
-        user={{ patroni_superuser_username }} password={{ patroni_superuser_password }} dbname={{ dbname }}'
+        user={{ patroni_superuser_username }}
+        {% if patroni_manage_superuser_password | bool %}password={{ patroni_superuser_password }} {% endif %}dbname={{ dbname }}'
         publication {{ publication_name }}
         with (copy_data = false, create_slot = false, slot_name = '{{ slot_name }}')"
       no_log: true
@@ -78,7 +79,7 @@
         | default(hostvars[publisher_primary_host].bind_address, true)
         | default(hostvars[publisher_primary_host].inventory_hostname, true)
       }}
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -96,7 +97,8 @@
         {% endif %}
         {{ psql_command }} -d {{ dbname }} -tAXc "create subscription {{ subscription_name }}{{ suffix }}
         connection 'host={{ publisher_primary_host_addr }} port={{ postgresql_port }}
-        user={{ patroni_superuser_username }} password={{ patroni_superuser_password }} dbname={{ dbname }}'
+        user={{ patroni_superuser_username }}
+        {% if patroni_manage_superuser_password | bool %}password={{ patroni_superuser_password }} {% endif %}dbname={{ dbname }}'
         publication {{ publication_name }}{{ suffix }}
         with (copy_data = false, create_slot = false, slot_name = '{{ slot_name }}{{ suffix }}')"
       no_log: true
@@ -158,7 +160,7 @@
         | default(hostvars[publisher_primary_host].bind_address, true)
         | default(hostvars[publisher_primary_host].inventory_hostname, true)
       }}
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

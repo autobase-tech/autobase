@@ -9,10 +9,10 @@
       {{ 'select rolname, rolpassword from pg_catalog.pg_authid where rolname = ANY(%s)'
          if shard_id is defined else 'select rolname from pg_catalog.pg_roles' }}
     positional_args: "{{ [postgresql_users_normalized | map(attribute='name') | list] if shard_id is defined else omit }}"
-    login_host: "127.0.0.1"
+    login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"
-    login_password: "{{ patroni_superuser_password }}"
+    login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
     login_db: "postgres"
   no_log: true
   register: postgresql_existing_users_result
@@ -94,10 +94,10 @@
     encrypted: true
     role_attr_flags: "{{ item.flags | default('LOGIN') }}"
     conn_limit: "{{ item.conn_limit | default(omit) }}"
-    login_host: "127.0.0.1"
+    login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"
-    login_password: "{{ patroni_superuser_password }}"
+    login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
     login_db: "postgres"
     state: "{{ item.state | default('present') }}"
   ignore_errors: "{{ postgresql_users_ignore_errors | default(false) }}"
@@ -174,13 +174,15 @@
   tags: postgresql_users, secrets
 
 - name: Grant roles to users
+  become: true
+  become_user: postgres
   community.postgresql.postgresql_membership:
     group: "{{ item.role | default('') }}"
     target_role: "{{ item.name }}"
-    login_host: "127.0.0.1"
+    login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"
-    login_password: "{{ patroni_superuser_password }}"
+    login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
     login_db: "postgres"
     state: "{{ item.state | default('present') }}"
   ignore_errors: "{{ postgresql_users_ignore_errors | default(false) }}"

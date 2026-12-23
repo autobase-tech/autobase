@@ -230,6 +230,8 @@
 
   tasks:
     - name: Get current PostgreSQL log file
+      become: true
+      become_user: postgres
       ansible.builtin.command: >-
         {{ psql_command }} -tAXc "
         select case
@@ -238,7 +240,8 @@
         else current_setting('data_directory') || '/' || pg_current_logfile()
         end"
       vars:
-        psql_command: "{{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+        psql_command: >-
+          {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
       register: postgresql_log_file_result
