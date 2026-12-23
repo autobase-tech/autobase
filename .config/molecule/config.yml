@@ -11,6 +11,8 @@ provisioner:
     group_vars:
       all:
         cluster_name: "test-pgcluster"
+        test_pg_major: "${TEST_PG_MAJOR:-18}"
+        test_patroni_version: "{{ lookup('ansible.builtin.env', 'TEST_PATRONI_VERSION') }}"
   config_options:
     defaults:
       display_skipped_hosts: false

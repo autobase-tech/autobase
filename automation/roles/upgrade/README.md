@@ -43,6 +43,12 @@ PostgreSQL 12 or later for in-place and blue-green upgrades. Check that the path
 to different directories. With `pg_upgrade --link`, the old and new data directories must be on the same file
 system. Take a backup before starting.
 
+Before upgrading to [PostgreSQL 19](https://www.postgresql.org/docs/19/release-19.html), remove
+`escape_string_warning` and `io_workers` from the inventory. The upgrade removes both from `patroni.yml`.
+Review the new [I/O worker settings](https://www.postgresql.org/docs/19/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-IO)
+if you tuned `io_workers`. PostgreSQL 19 requires `standard_conforming_strings` to be on and no longer supports
+the MULE_INTERNAL encoding or RADIUS authentication. Replace any RADIUS rules before the upgrade, as it copies `pg_hba.conf` to the target.
+
 For blue-green, prepare the target as a physical standby on the old PostgreSQL version with a distinct Patroni
 scope. Use matching PostgreSQL credentials in each pair, set `wal_level` to `logical` on both clusters, and allow
 replication and database connections between them. Keep the schemas compatible throughout forward and reverse

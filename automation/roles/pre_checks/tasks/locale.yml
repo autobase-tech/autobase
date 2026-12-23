@@ -30,6 +30,13 @@
     - postgresql_locale_provider | default('') == 'icu'
     - postgresql_icu_locale | default('') is not string or postgresql_icu_locale | default('') | length == 0
 
+- name: Locale provider | Reject MULE_INTERNAL on PostgreSQL 19 and later
+  ansible.builtin.fail:
+    msg: "PostgreSQL 19 removed the MULE_INTERNAL encoding. Select a supported postgresql_encoding."
+  when:
+    - postgresql_version | int >= 19
+    - postgresql_encoding | lower | regex_replace('[^a-z0-9]', '') == 'muleinternal'
+
 # Encodings without an ICU name in PostgreSQL (pg_enc2icu_tbl in src/common/encnames.c), with their aliases
 - name: Locale provider | Checking postgresql_encoding for the ICU provider
   ansible.builtin.fail:

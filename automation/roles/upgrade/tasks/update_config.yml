@@ -225,7 +225,12 @@
       when: ssl_ecdh_curve_output.stdout | length > 0
   when: pg_old_version|int <= 17 and pg_new_version|int >= 18
 
-# TODO: Prepare the parameters for PostgreSQL 19 and etc.
+- name: "Edit patroni.yml | remove parameters dropped in PostgreSQL 19"
+  ansible.builtin.lineinfile:
+    path: "{{ patroni_config_file }}"
+    regexp: '^\s*(escape_string_warning|io_workers):'
+    state: absent
+  when: pg_old_version | int < 19 and pg_new_version | int >= 19
 
 # To support upgrades in the Patroni standby cluster.
 - name: "Edit patroni.yml | remove parameter: standby_cluster (if exists)"

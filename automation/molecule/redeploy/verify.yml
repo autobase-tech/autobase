@@ -19,7 +19,14 @@
       retries: 30
       delay: 10
 
+    - name: Check the redeployed PostgreSQL major version
+      ansible.builtin.assert:
+        that:
+          - patroni_health.json.server_version | int // 10000 == test_pg_major | int
+
     - name: Check PostgreSQL is accepting connections
+      vars:
+        postgresql_version: "{{ test_pg_major | int }}"
       become: true
       become_user: postgres
       ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"

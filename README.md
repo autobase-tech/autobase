@@ -87,9 +87,14 @@ Autobase supports the following Linux distributions and CPU architectures.
 
 ### PostgreSQL Versions
 
-Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18.
+Supported PostgreSQL major versions: 12, 13, 14, 15, 16, 17, 18, 19.
 
 Available PostgreSQL versions depend on the operating system and package repositories.
+Set `postgresql_version: 19` to deploy PostgreSQL 19. The default remains 18.
+
+Autobase uses DEB or RPM packages from the configured repositories for Patroni by default.
+To deploy a specific release from PyPI, set `patroni_installation_method: pip` and `patroni_install_version: "5.0.0"`.
+The pip default is `latest`. Before updating an existing cluster, review the [Patroni 5.0.0 release notes](https://github.com/patroni/patroni/blob/v5.0.0/docs/releases.rst#version-500) and [upgrade instructions](https://github.com/patroni/patroni/blob/v5.0.0/docs/installation.rst#upgrading).
 
 ### Automated Deployment Tests
 

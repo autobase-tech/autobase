@@ -32,7 +32,7 @@
         dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
           else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
         consul_node_role: server # if dcs_type: "consul"
-        postgresql_version: 17 # redefine the version to install for the upgrade test
+        postgresql_version: "{{ test_pg_major | int - 1 }}"
         pgbouncer_processes: 4 # Test multiple pgbouncer processes (so_reuseport)
         # Use low memory settings to allow testing on machines with limited RAM (e.g. 8 GB).
         # 128MB shared_buffers and 512MB effective_cache_size are safe minimums for a
@@ -80,8 +80,8 @@
 
     - name: Set variables for PostgreSQL upgrade test
       ansible.builtin.set_fact:
-        pg_old_version: 17
-        pg_new_version: 18
+        pg_old_version: "{{ postgresql_version }}"
+        pg_new_version: "{{ test_pg_major | int }}"
 
     - name: Add repository GPG key
       ansible.builtin.command: "rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-{{ ansible_distribution_major_version }}"
