@@ -247,3 +247,6 @@
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
+
+- name: "[Rollback] Remove the temporary SSH key (if any)"
+  ansible.builtin.include_tasks: ssh-keys-cleanup.yml

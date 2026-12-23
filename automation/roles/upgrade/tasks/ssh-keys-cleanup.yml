@@ -1,0 +1,11 @@
+---
+# Remove the key added by ssh-keys.yml. The permanent keys are not affected.
+
+- name: Remove the temporary SSH key from authorized_keys
+  ansible.builtin.blockinfile:
+    path: "~postgres/.ssh/authorized_keys"
+    marker: "# {mark} AUTOBASE: TEMPORARY SSH KEY for pg_upgrade"
+    state: absent
+    create: true # do not fail if the file does not exist (it is not created)
+    mode: "0600"
+  ignore_errors: true # show the error and continue the playbook execution

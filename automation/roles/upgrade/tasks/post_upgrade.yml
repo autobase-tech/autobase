@@ -282,3 +282,6 @@
   ansible.builtin.file:
     path: "{{ _postgresql_cli_passfile_path }}.upgrade"
     state: absent
+
+- name: Remove the temporary SSH key (if any)
+  ansible.builtin.include_tasks: ssh-keys-cleanup.yml

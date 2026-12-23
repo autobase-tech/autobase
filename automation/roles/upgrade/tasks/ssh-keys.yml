@@ -1,5 +1,8 @@
 ---
-# Configure SSH Key-Based Authentication between cluster nodes
+# Make sure that the primary can connect to all cluster nodes over SSH, including itself
+# (required to pause PgBouncer on all nodes, and to upgrade the replicas with rsync).
+# If the access is already configured (enable_ssh_key_based_authentication, pgBackRest, etc.), nothing is changed.
+# Otherwise, the key of the primary is added temporarily and removed after the upgrade, see ssh-keys-cleanup.yml
 
 - name: Gather package facts
   ansible.builtin.package_facts:
@@ -27,56 +30,39 @@
     - ansible_os_family == "RedHat"
     - "'openssh-clients' not in ansible_facts.packages"
 
-- name: Make sure the SSH key for user "{{ ssh_key_user | default('') }}" exists
-  ansible.builtin.user:
-    name: "{{ ssh_key_user }}"
-    generate_ssh_key: true
-    ssh_key_file: .ssh/id_rsa
-
-- name: Fetch public SSH keys from database servers
-  ansible.builtin.fetch:
-    src: "~{{ ssh_key_user }}/.ssh/id_rsa.pub"
-    dest: "{{ files_dir | default(playbook_dir ~ '/files') }}/{{ ansible_hostname }}-id_rsa.pub"
-    flat: true
-  changed_when: false
-
-- name: Add public SSH keys to authorized_keys
-  ansible.posix.authorized_key:
-    user: "{{ ssh_key_user }}"
-    state: present
-    key: "{{ lookup('pipe', 'cat ' ~ public_keys_file_path) }}"
-    exclusive: false
-  vars:
-    public_keys_file_path: "{{ files_dir | default(playbook_dir ~ '/files') }}/*id_rsa.pub"
-
-- name: Remove public SSH keys from localhost
-  run_once: true
-  become: false
-  ansible.builtin.file:
-    path: "{{ files_dir | default(playbook_dir ~ '/files') }}/{{ item }}-id_rsa.pub"
-    state: absent
-  loop: "{{ groups.get(source_group | default('postgres_cluster', true), []) }}"
-  delegate_to: localhost
-  changed_when: false
-
-# known_hosts
-# Only hosts in the play exchanged keys above. With target_shard, hosts of other shards are outside the play
-# and have no bind_address, and the upgrade never copies data to them.
-- name: known_hosts | for each host, scan for its ssh public key
-  ansible.builtin.command: "ssh-keyscan -trsa -p {{ ansible_ssh_port | default(22) }} {{ hostvars[item]['bind_address'] }}"
-  loop: "{{ groups.get(source_group | default('postgres_cluster', true), []) | intersect(ansible_play_hosts_all) }}"
-  register: ssh_known_host_results
-  until: ssh_known_host_results is succeeded
-  retries: 3
-  delay: 5
-  changed_when: false
-
-- name: known_hosts | for each host, add/update the public key in the "~{{ ssh_key_user | default('') }}/.ssh/known_hosts"
+- name: Check SSH key-based access from the primary to the cluster nodes
   become: true
-  become_user: "{{ ssh_key_user }}"
-  ansible.builtin.known_hosts:
-    name: "{{ hostvars[item.item]['bind_address'] }}"
-    key: "{{ item.stdout }}"
-    path: "~{{ ssh_key_user }}/.ssh/known_hosts"
-  loop: "{{ ssh_known_host_results.results }}"
-  no_log: true # don't show public keys
+  become_user: postgres
+  ansible.builtin.command: >-
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=10 {{ hostvars[item]['bind_address'] }} true
+  loop: "{{ groups['primary'] + groups.get('secondary', []) }}"
+  register: upgrade_ssh_access
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in groups['primary']
+
+- name: Configure temporary SSH key-based access from the primary to the cluster nodes
+  when: >-
+    groups['primary'] | map('extract', hostvars, ['upgrade_ssh_access', 'results']) | flatten
+    | rejectattr('rc', 'equalto', 0) | list | length > 0
+  block:
+    - name: Make sure the SSH key for user "postgres" exists
+      ansible.builtin.user:
+        name: postgres
+        generate_ssh_key: true
+        ssh_key_file: .ssh/id_rsa
+
+    - name: Get the public SSH key of the primary
+      ansible.builtin.slurp:
+        src: "~postgres/.ssh/id_rsa.pub"
+      register: upgrade_ssh_public_key
+      when: inventory_hostname in groups['primary']
+
+    # In a marked block, so that only this key is removed after the upgrade
+    - name: Add the temporary SSH key to authorized_keys
+      ansible.builtin.blockinfile:
+        path: "~postgres/.ssh/authorized_keys"
+        marker: "# {mark} AUTOBASE: TEMPORARY SSH KEY for pg_upgrade"
+        block: "{{ groups['primary'] | map('extract', hostvars, ['upgrade_ssh_public_key', 'content']) | map('b64decode') | join }}"
+        create: true
+        mode: "0600"
