@@ -80,7 +80,7 @@
       rescue:
         - name: Check the reason for rejection
           ansible.builtin.assert:
-            that: ansible_failed_result.assertion | default('') == 'patroni_use_unix_socket | bool'
+            that: "'requires patroni_use_unix_socket=true' in ansible_failed_result.msg"
 
     - name: Verify a new cluster with a custom superuser name requires a password
       block:

@@ -138,14 +138,12 @@
       when: logical_pgdog_cutover
 
     - name: Require a remote password for reverse logical replication
-      ansible.builtin.assert:
-        that:
-          - patroni_manage_superuser_password | bool
-          - patroni_superuser_password | length > 0
-        fail_msg: Creating a logical subscription requires a PostgreSQL superuser password for the publisher.
+      ansible.builtin.fail:
+        msg: Creating a logical subscription requires a PostgreSQL superuser password for the publisher.
       when:
         - pg_reverse_logical_replication | default(true) | bool
         - pgdog_cutover_phase | default('new') != 'ready'
+        - not patroni_manage_superuser_password | bool or patroni_superuser_password | length < 1
 
     - name: Perform pre-checks
       ansible.builtin.include_role:
