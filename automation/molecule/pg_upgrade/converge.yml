@@ -44,10 +44,15 @@
       delegate_to: localhost
       run_once: true # noqa run-once
 
+    - name: Set variables for PostgreSQL upgrade test
+      ansible.builtin.set_fact:
+        pg_old_version: 18
+        pg_new_version: 19
+
     # Extension Auto-Setup
     - name: Set variables for Extensions test
       ansible.builtin.set_fact:
-        enable_timescale: false # TODO: no PostgreSQL 19 packages yet
+        enable_timescale: "{{ pg_new_version | int <= 18 }}"
         enable_pg_repack: true
         enable_pg_cron: true
         enable_pgaudit: true
@@ -57,7 +62,7 @@
         enable_pg_wait_sampling: true
         enable_pg_stat_kcache: true
         enable_pg_partman: true
-        enable_pgvectorscale: false # TODO: no PostgreSQL 19 packages yet
+        enable_pgvectorscale: "{{ ansible_os_family == 'Debian' and pg_new_version | int <= 18 }}"
         # create extension
         postgresql_extensions:
           - { ext: "vector", db: "postgres" }
@@ -77,11 +82,6 @@
       ansible.builtin.set_fact:
         postgresql_data_dir: "/pgdata/{{ postgresql_version }}/main"
         postgresql_wal_dir: "/pgwal/{{ postgresql_version }}/pg_wal"
-
-    - name: Set variables for PostgreSQL upgrade test
-      ansible.builtin.set_fact:
-        pg_old_version: 18
-        pg_new_version: 19
 
     - name: Add repository GPG key
       ansible.builtin.command: "rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-{{ ansible_distribution_major_version }}"
