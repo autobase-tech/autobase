@@ -163,6 +163,10 @@ default passfile entries. Explicit `postgresql_pgpass` entries are preserved.
 Use distinct accounts for replication and other managed roles. Check existing
 HBA rules and verify access as the OS user before adopting a running cluster.
 
+This mode requires `patroni_use_unix_socket: true`. A new cluster also requires
+the `postgres` superuser name. For an in-place `pg_upgrade` with PgBouncer, set
+`pgbouncer_pool_pause: false`, because pausing the pools requires a password.
+
 Peer authentication applies only to local connections. Autobase uses remote
 superuser credentials for rewind and logical subscriptions. With rewind
 disabled, a former primary on a diverged timeline may need reinitialization.

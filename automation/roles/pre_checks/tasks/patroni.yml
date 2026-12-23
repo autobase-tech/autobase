@@ -54,6 +54,18 @@
 
 # when postgresql NOT exists
 - block:
+    # Peer authentication is only the default for "postgres". For other names initdb requires a password.
+    - name: Patroni | reject an unmanaged password for a custom superuser name
+      ansible.builtin.fail:
+        msg: >-
+          A new cluster with patroni_superuser_username="{{ patroni_superuser_username }}" requires a superuser password.
+          Set patroni_superuser_password, or use the "postgres" superuser with "none".
+      when:
+        - patroni_cluster_bootstrap_method == "initdb"
+        - patroni_superuser_username != "postgres"
+        - not patroni_manage_superuser_password
+        - not patroni_standby_cluster_enabled
+
     - name: PostgreSQL | check that data directory "{{ postgresql_data_dir | default('') }}" is not initialized
       ansible.builtin.stat:
         path: "{{ postgresql_data_dir }}/PG_VERSION"

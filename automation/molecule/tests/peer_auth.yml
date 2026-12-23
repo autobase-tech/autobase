@@ -64,6 +64,42 @@
           ansible.builtin.assert:
             that: ansible_failed_result.assertion == 'not patroni_postgresql_use_pg_rewind | bool'
 
+    - name: Verify an unmanaged password requires Unix sockets
+      block:
+        - name: Check credential requirements over TCP
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            patroni_use_unix_socket: false
+            patroni_postgresql_use_pg_rewind: false
+
+        - name: Fail if TCP was accepted
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted local administration over TCP without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: ansible_failed_result.assertion | default('') == 'patroni_use_unix_socket | bool'
+
+    - name: Verify a new cluster with a custom superuser name requires a password
+      block:
+        - name: Check the bootstrap requirements
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: patroni
+          vars:
+            patroni_restapi_verify_client: "none"
+            patroni_superuser_username: admin
+
+        - name: Fail if the custom superuser name was accepted
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted a custom superuser name without a password.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'requires a superuser password' in ansible_failed_result.msg"
+
     - name: Generate independent credentials with rewind disabled
       ansible.builtin.include_role:
         name: vitabaks.autobase.pre_checks

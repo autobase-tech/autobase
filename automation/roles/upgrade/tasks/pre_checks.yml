@@ -450,6 +450,15 @@
 # PgBouncer (if 'pgbouncer_pool_pause' is 'true')
 # Note: not for blue-green upgrade method
 - block:
+    # The PAUSE command requires a password, which Autobase does not have for an unmanaged superuser.
+    - name: "[Pre-Check] Make sure the superuser password is available to pause PgBouncer pools"
+      ansible.builtin.assert:
+        that: patroni_manage_superuser_password | bool
+        fail_msg: >-
+          PgBouncer pools cannot be paused with patroni_superuser_password="none".
+          Set pgbouncer_pool_pause=false to upgrade without the pause. Clients then lose access while PostgreSQL is stopped.
+        quiet: true
+
     - name: Ensure correct permissions for PgBouncer unix socket directory
       become: true
       become_user: root
