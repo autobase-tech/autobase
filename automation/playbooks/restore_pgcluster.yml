@@ -296,6 +296,15 @@
              else ['PostgreSQL recovery details were not found in the current log file.'] }}
       when: inventory_hostname == patroni_bootstrap_host
 
+    - name: Report recovered PostgreSQL shard
+      ansible.builtin.debug:
+        msg:
+          shard_id: "{{ shard_id }}"
+          patroni_scope: "{{ patroni_scope }}"
+      when:
+        - shard_id is defined
+        - inventory_hostname == patroni_bootstrap_host
+
     - name: PostgreSQL cluster restore completed
       ansible.builtin.include_role:
         name: vitabaks.autobase.deploy_finish

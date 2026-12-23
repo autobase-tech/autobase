@@ -115,6 +115,7 @@
 
 # The DCS cluster (etcd or Consul servers) runs on the first 7 servers in the inventory order:
 # existing servers first, then new servers (each in server name order).
+# This is an estimate when scaling: the actual etcd members are only known once the servers are reachable (see inventory.yml).
 # It keeps the majority of its members if any single zone fails, when no zone has more than (n - 1) // 2 of them.
 # Fail for a new cluster. Only warn when servers are added to an existing cluster (scaling, moving to multiple zones).
 - block:

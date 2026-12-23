@@ -31,7 +31,7 @@ Enabling PgDog sets the default for `pgbouncer_install` to `false`. Set it to `f
 
 The example defines four independent Patroni clusters that share a PgDog routing configuration. Set `cluster_name` for the logical cluster and assign each PostgreSQL host an integer `shard_id`. Use consecutive IDs starting at `0`. Put one bootstrap member per shard in `master` and that shard's standbys in `replica`. [YAML inventory example](../../inventory.example.yml)
 
-The logical name `orders-db` produces the Patroni scopes `orders-db-shard0` through `orders-db-shard3`. The cloud load balancer and Consul service use the logical name. Shards can share an etcd or Consul quorum.
+The logical name `orders-db` produces the Patroni scopes `orders-db-shard0` through `orders-db-shard3`. With a single shard, the scope is `orders-db`. The cloud load balancer and Consul service use the logical name. Shards can share an etcd or Consul quorum.
 
 Declare databases in `postgresql_databases` and create the application tables on each shard. Replace the example password for `orders_user` in `postgresql_users` before deployment. Use the same credentials on all shards.
 

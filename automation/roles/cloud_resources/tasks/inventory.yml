@@ -22,6 +22,20 @@
     - (ssh_key_name is defined and tmp_ssh_key_name is defined and ssh_key_name == tmp_ssh_key_name)
       or (ansible_ssh_private_key_file | default('') | length > 0)
 
+# add_host reserves hostname as an alias for the inventory name.
+- name: "Inventory | Set hostname for new PostgreSQL hosts"
+  ansible.builtin.set_fact:
+    hostname: "{{ item.name }}"
+  delegate_to: "{{ item.private_ip | default('localhost') }}"
+  delegate_facts: true
+  loop: "{{ ip_addresses | selectattr('created', 'defined') | selectattr('created') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item is defined
+    - hostvars[item.private_ip].hostname is undefined
+    - item.name is match('(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\Z')
+
 - name: "Inventory | Add PostgreSQL hosts and their bootstrap roles"
   ansible.builtin.add_host:
     name: "{{ item.private_ip }}"
@@ -44,20 +58,6 @@
     label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
   changed_when: false
 
-# add_host reserves hostname as an alias for the inventory name.
-- name: "Inventory | Set hostname for new PostgreSQL hosts"
-  ansible.builtin.set_fact:
-    hostname: "{{ item.name }}"
-  delegate_to: "{{ item.private_ip | default('localhost') }}"
-  delegate_facts: true
-  loop: "{{ ip_addresses | selectattr('created', 'defined') | selectattr('created') | list }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when:
-    - item is defined
-    - hostvars[item.private_ip].hostname is undefined
-    - item.name is match('(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\Z')
-
 - name: "Inventory | Add host to 'balancers' group"
   ansible.builtin.add_host:
     name: "{{ item.private_ip }}"
@@ -73,21 +73,6 @@
     label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
   changed_when: false
   when: with_haproxy_load_balancing | bool
-
-- name: "Inventory | Add host to 'etcd_cluster' group"
-  ansible.builtin.add_host:
-    name: "{{ item.private_ip }}"
-    group: etcd_cluster
-    ansible_ssh_host: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
-    ansible_ssh_private_key_file: "{{ ssh_private_key_file | default(None) }}"
-    new_node: "{{ item.new_node | default(omit) }}"
-    bind_address: "{{ item.private_ip }}"
-    server_zone: "{{ item.zone | default(omit, true) }}"
-  loop: "{{ ip_addresses[:7] }}" # no more than 7 servers for the etcd cluster
-  loop_control:
-    label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
-  changed_when: false
-  when: not dcs_exists | bool and dcs_type == "etcd"
 
 - name: "Inventory | Add host to 'consul_instances' group"
   ansible.builtin.add_host:
@@ -116,3 +101,42 @@
   loop: "{{ ip_addresses }}"
   loop_control:
     label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
+
+# An etcd member may have been removed from a cluster with more than 7 servers. Find the remaining members instead of
+# taking the first 7 servers, so that a new server fills the vacancy rather than an existing server without etcd.
+- name: "Inventory | Find existing etcd members"
+  become: true
+  ansible.builtin.stat:
+    path: "{{ etcd_conf_dir | default('/etc/etcd') }}/etcd.conf"
+    get_checksum: false
+  delegate_to: "{{ item.private_ip | default(inventory_hostname) }}"
+  loop: "{{ ip_addresses | rejectattr('new_node') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: cloud_etcd_conf
+  when:
+    - cluster_scaling | default(false) | bool
+    - not dcs_exists | bool and dcs_type == "etcd"
+
+- name: "Inventory | Add host to 'etcd_cluster' group"
+  ansible.builtin.add_host:
+    name: "{{ item.private_ip }}"
+    group: etcd_cluster
+    ansible_ssh_host: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
+    ansible_ssh_private_key_file: "{{ ssh_private_key_file | default(None) }}"
+    new_node: "{{ item.new_node | default(omit) }}"
+    bind_address: "{{ item.private_ip }}"
+    server_zone: "{{ item.zone | default(omit, true) }}"
+  loop: "{{ etcd_servers[:7] }}" # no more than 7 servers for the etcd cluster
+  loop_control:
+    label: "{{ item[(server_public_ip | bool and ssh_public_access | bool) | ternary('public_ip', 'private_ip')] }}"
+  changed_when: false
+  vars:
+    etcd_member_names: >-
+      {{ cloud_etcd_conf.results | default([]) | selectattr('stat', 'defined') | selectattr('stat.exists')
+         | map(attribute='item.name') | list }}
+    etcd_servers: >-
+      {{ ((ip_addresses | selectattr('name', 'in', etcd_member_names) | list)
+          + (ip_addresses | selectattr('new_node', 'defined') | selectattr('new_node') | list))
+         if etcd_member_names | length > 0 else ip_addresses }}
+  when: not dcs_exists | bool and dcs_type == "etcd"

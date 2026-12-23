@@ -3,6 +3,9 @@
 # When facts for an unavailable node are missing, its name is resolved through DCS or Patroni membership addresses.
 # Use its inventory_hostname if its name is no longer present in cluster membership.
 # Local service and data cleanup is skipped on unavailable nodes.
+# If other nodes are permanently lost too, list their inventory_hostname in lost_nodes and remove them one at a time.
+# With remove_vm=true, the VM of the node and its disks are deleted at the cloud provider after the node leaves the cluster.
+# This also works for a VM that is unavailable or already deleted. Cloud credentials are required, as in add_node.yml.
 - name: Resolve shard topology
   ansible.builtin.import_playbook: shard_topology.yml
 
@@ -165,6 +168,24 @@
         target_node_name: "{{ removal_candidates[0].name }}"
       tags: always
 
+    # A listed node that is still reachable is treated like any other remaining node.
+    - name: Determine which other nodes are lost
+      ansible.builtin.set_fact:
+        removal_lost_nodes: "{{ lost_node_names | difference(groups.get('removal_available_nodes', []) + [target_node]) }}"
+      vars:
+        lost_node_names: >-
+          {{ (lost_nodes.split(',') | map('trim') | select | list) if lost_nodes | default([], true) is string
+             else lost_nodes | default([], true) }}
+      tags: always
+
+    - name: Validate that lost_nodes contains inventory hosts
+      run_once: true # noqa run-once
+      ansible.builtin.assert:
+        that: removal_lost_nodes | difference(groups['all']) | length == 0
+        fail_msg: "Unknown hosts in lost_nodes: {{ removal_lost_nodes | difference(groups['all']) | join(', ') }}. Specify inventory_hostname."
+        quiet: true
+      tags: always
+
     - name: Validate shard membership of the node to remove
       ansible.builtin.assert:
         that:
@@ -173,6 +194,18 @@
             | intersect(groups.get('removal_available_nodes', [])) | difference([target_node]) | length > 0
         fail_msg: Removing this node would remove the last reachable member of a shard or affect a different shard.
       when: autobase_shards.explicit and target_node in autobase_shards.by_host
+      tags: always
+
+    - name: Require an available member in the shards of the lost nodes
+      run_once: true # noqa run-once
+      ansible.builtin.assert:
+        that: >-
+          autobase_shards.members[autobase_shards.by_host[item]]
+          | intersect(groups.get('removal_available_nodes', [])) | difference([target_node]) | length > 0
+        fail_msg: "Shard {{ autobase_shards.by_host[item] }} has no available member besides the lost nodes. Restore the shard first."
+        quiet: true
+      loop: "{{ removal_lost_nodes | select('in', autobase_shards.by_host) | list }}"
+      when: autobase_shards.explicit
       tags: always
 
     - name: Group remaining PostgreSQL nodes
@@ -195,8 +228,12 @@
 
     - name: Require all surviving PgDog routers before removing a PostgreSQL node
       ansible.builtin.assert:
-        that: groups['postgres_cluster'] | difference([target_node] + groups.get('removal_postgres_survivors', [])) | length == 0
-        fail_msg: All surviving PgDog hosts must be reachable to remove a PostgreSQL backend from shared routing.
+        that: unreachable_routers | length == 0
+        fail_msg: >-
+          All surviving PgDog hosts must be reachable to remove a PostgreSQL backend from shared routing.
+          Unreachable: {{ unreachable_routers | join(', ') }}. If they are permanently lost, list them in lost_nodes.
+      vars:
+        unreachable_routers: "{{ groups['postgres_cluster'] | difference([target_node] + removal_lost_nodes + groups.get('removal_postgres_survivors', [])) }}"
       when:
         - pgdog_install | bool
         - target_node in groups.get('postgres_cluster', [])
@@ -220,6 +257,75 @@
         source_group: removal_postgres_survivors
       when: inventory_hostname in (groups['removal_postgres_survivors'] | default([]))
       tags: always
+
+- name: vitabaks.autobase.remove_node | Find the cloud VM
+  hosts: localhost
+  gather_facts: "{{ remove_vm | default(false) | bool }}"
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Find the cloud VM before changing the cluster
+      when: remove_vm | default(false) | bool
+      vars:
+        removal_host: "{{ groups['removal_postgres_survivors'] | first }}"
+        removal_node: "{{ hostvars[removal_host].target_node }}"
+        removal_shards: "{{ hostvars[removal_host].autobase_shards }}"
+        removal_node_reachable: "{{ removal_node in groups.get('removal_available_nodes', []) }}"
+        removal_inventory_hostname: "{{ hostvars[removal_node].hostname | default('', true) | trim | lower }}"
+        # An IP address is not a name: another VM can reuse it.
+        removal_hostname_is_set: "{{ removal_inventory_hostname is not match('^([0-9.]*|.*:.*)$') }}"
+        removal_expected_hostname: >-
+          {{ removal_inventory_hostname if removal_hostname_is_set
+             else removal_node | lower if removal_node is not match('^([0-9.]+|.*:.*)$') else '' }}
+        removal_actual_hostname: >-
+          {{ hostvars[removal_node].removal_node_facts.ansible_facts.ansible_hostname | default('') | lower
+             if removal_node_reachable else '' }}
+      block:
+        # A partial run could delete the VM of a node that is still in the cluster.
+        - name: Require a complete run to delete the cloud VM
+          ansible.builtin.assert:
+            that:
+              - ansible_run_tags | list == ['all']
+              - ansible_skip_tags | length == 0
+              - removal_node in groups['postgres_cluster']
+            fail_msg: remove_vm deletes the VM of a PostgreSQL node and cannot be used with tags.
+            quiet: true
+
+        - name: Verify the hostname reported over SSH
+          ansible.builtin.assert:
+            that: removal_actual_hostname == removal_expected_hostname
+            fail_msg: >-
+              Node '{{ removal_node }}' reports hostname '{{ removal_actual_hostname | default('unknown', true) }}'
+              over SSH, but the inventory expects '{{ removal_expected_hostname }}'. The cluster was not changed.
+              Check that the inventory points to the right server and set 'hostname' of this node to the name of its cloud VM.
+            quiet: true
+          when:
+            - removal_node_reachable
+            - removal_expected_hostname | length > 0
+
+        # The name comes only from the inventory: a server or a cluster member found by an IP address may be a replacement VM.
+        # Without a name, keep the IP. server_find reports any VM at that IP and stops.
+        - name: "Set variable: removal_cloud_vm_name"
+          ansible.builtin.set_fact:
+            removal_cloud_vm_name: "{{ removal_expected_hostname or removal_node }}"
+
+        - name: Find and verify the cloud VM
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.cloud_resources
+            tasks_from: server_find
+            apply:
+              tags: always
+          vars:
+            cloud_vm_name: "{{ removal_cloud_vm_name }}"
+            cloud_vm_addresses:
+              - "{{ removal_node }}"
+              - "{{ hostvars[removal_node].ansible_host | default('') }}"
+              - "{{ hostvars[removal_node].bind_address | default('') }}"
+            cloud_vm_shard_tag: >-
+              {{ removal_shards.by_host[removal_node] ~ '-of-' ~ (removal_shards.ids | length)
+                 if removal_shards.explicit else '' }}
+            cloud_vm_reachable: "{{ removal_node_reachable }}"
+            cloud_vm_name_is_set: "{{ removal_hostname_is_set }}"
 
 - name: vitabaks.autobase.remove_node | Remove node from PostgreSQL cluster
   hosts: postgres_cluster:&removal_available_nodes
@@ -403,6 +509,7 @@
   hosts: etcd_cluster:&removal_available_nodes
   become: true
   gather_facts: false
+  any_errors_fatal: true
 
   tasks:
     - block:
@@ -446,6 +553,7 @@
   hosts: consul_instances:&removal_available_nodes
   become: true
   gather_facts: true
+  any_errors_fatal: true
   vars:
     consul_removal_delegate: "{{ groups['consul_instances'] | intersect(groups['removal_available_nodes']) | difference([target_node]) | first }}"
     consul_http_addr: "{% if consul_tls_enable | default(true) | bool %}https{% else %}http{% endif %}://127.0.0.1:8500"
@@ -559,13 +667,14 @@
   hosts: postgres_cluster:&removal_postgres_survivors
   become: true
   gather_facts: true
+  any_errors_fatal: true
   tasks:
     - name: Update patroni config file
       ansible.builtin.include_role:
         name: vitabaks.autobase.patroni
         tasks_from: patroni # update etcd hosts
       vars:
-        etcd_hosts: "{{ groups['etcd_cluster'] | default([]) | difference([target_node]) }}"
+        etcd_hosts: "{{ groups['etcd_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when:
         - dcs_type | default('etcd') == 'etcd'
         - inventory_hostname != target_node
@@ -576,7 +685,7 @@
         name: vitabaks.autobase.patroni
         tasks_from: pg_hba
       vars:
-        pg_hba_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node]) }}"
+        pg_hba_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when: inventory_hostname != target_node
       tags: postgres, postgresql, pg_hba, pg_hba_generate
 
@@ -585,7 +694,7 @@
         name: vitabaks.autobase.pgdog
         tasks_from: config
       vars:
-        pgdog_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node]) }}"
+        pgdog_hosts: "{{ groups['postgres_cluster'] | default([]) | difference([target_node] + removal_lost_nodes) }}"
       when:
         - pgdog_install | default(false) | bool
         - inventory_hostname != target_node
@@ -617,3 +726,57 @@
             msg: "{{ patronictl_list_after.stdout_lines }}"
       when: inventory_hostname != target_node
       tags: postgres, postgresql
+
+- name: vitabaks.autobase.remove_node | Delete the cloud VM
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Delete the cloud VM after the node has left the cluster
+      when: remove_vm | default(false) | bool
+      vars:
+        removal_host: "{{ groups['removal_postgres_survivors'] | first }}"
+        removal_node: "{{ hostvars[removal_host].target_node }}"
+        removal_shards: "{{ hostvars[removal_host].autobase_shards }}"
+        query_host: >-
+          {{ groups['removal_postgres_survivors'] | select('in', removal_shards.members[removal_shards.by_host[removal_node]])
+             | first if removal_shards.explicit else removal_host }}
+      block:
+        # Patroni is already stopped on an available node. An unavailable node may still run,
+        # and may have been promoted since the first check.
+        - name: Check that an unavailable node is not the Patroni leader
+          when: removal_node not in groups.get('removal_available_nodes', [])
+          block:
+            - name: Fetch Patroni cluster members before deleting the VM
+              become: true
+              ansible.builtin.command: >-
+                patronictl -c {{ hostvars[query_host].patroni_config_file | default('/etc/patroni/patroni.yml') }} list --format=json
+              register: patronictl_list_final
+              changed_when: false
+              environment:
+                PATH: "{{ hostvars[query_host].ansible_env.PATH | default('/usr/bin:/bin') }}:/usr/bin:/usr/local/bin"
+              delegate_to: "{{ query_host }}"
+
+            - name: Require another node to be the Patroni leader
+              ansible.builtin.assert:
+                that:
+                  - leaders | length == 1
+                  - leaders[0].Member | lower != removal_cloud_vm_name
+                  - leaders[0].Host | regex_replace(':[0-9]+$', '') not in target_addresses
+                fail_msg: >-
+                  The VM '{{ removal_cloud_vm_name }}' was not deleted: the cluster has no leader, or this node is the leader.
+                  Current members: {{ patronictl_list_final.stdout }}
+                quiet: true
+              vars:
+                leaders: "{{ patronictl_list_final.stdout | from_json | selectattr('Role', 'in', ['Leader', 'Standby Leader']) | list }}"
+                target_addresses:
+                  - "{{ removal_node }}"
+                  - "{{ hostvars[removal_node].ansible_host | default('') }}"
+                  - "{{ hostvars[removal_node].bind_address | default('') }}"
+
+        - name: Delete the cloud VM with its disks
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.cloud_resources
+            tasks_from: server_delete
+          vars:
+            cloud_vm_name: "{{ removal_cloud_vm_name }}"

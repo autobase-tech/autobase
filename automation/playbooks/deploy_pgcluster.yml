@@ -61,12 +61,24 @@
       when: bind_address is not defined
       tags: always
 
+    - name: Check Patroni client files before probing initialized shard members
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      when:
+        - inventory_hostname in groups['postgres_cluster']
+        - shard_id is defined
+        - shard_identity_file.stat.exists | default(false)
+      tags: always
+
     - name: Discover Patroni roles on initialized shard members
       ansible.builtin.uri:
         url: >-
           {{ patroni_restapi_protocol }}://{{ patroni_restapi_connect_addr
             | default(patroni_bind_address | default(bind_address, true), true) }}:{{ patroni_restapi_port }}/leader
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
         status_code: [200, 503]
       register: existing_shard_member
       changed_when: false
@@ -107,7 +119,7 @@
         - patroni_shard_primaries | length != 1
       tags: always
 
-    # Print system information
+    # Console uses this output to register servers and save DCS membership for cloud shards.
     - name: System info
       ansible.builtin.debug:
         msg:
@@ -115,6 +127,10 @@
           server_location: "{{ server_location | default(omit) }}"
           server_zone: "{{ server_zone | default(omit) }}"
           ip_address: "{{ bind_address | default('N/A') }}"
+          shard_id: "{{ shard_id | default(omit) }}"
+          patroni_scope: "{{ patroni_scope if shard_id is defined else omit }}"
+          etcd_member: "{{ ('etcd_cluster' in group_names) if shard_id is defined and 'postgres_cluster' in group_names else omit }}"
+          consul_role: "{{ consul_node_role | default('') if shard_id is defined and 'consul_instances' in group_names else omit }}"
           os: "{{ ansible_distribution | default('N/A') }} {{ ansible_distribution_version | default('N/A') }}"
           kernel: "{{ ansible_kernel | default('N/A') }}"
           cpu:
@@ -371,6 +387,16 @@
         tasks_from: copy
       when: tls_cert_generate | default(true) | bool
 
+    - name: Check Patroni client files after TLS distribution
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni_client
+      # Initialized members already checked external files before discovery.
+      when: >-
+        existing_shard_member.status is not defined or
+        (tls_cert_generate | bool and patroni_restapi_client_certfile == patroni_restapi_certfile)
+      tags: always
+
   roles:
     - role: vitabaks.autobase.wal_g
       when: wal_g_install | default(false) | bool
@@ -429,11 +455,18 @@
         tasks_from: config
       when: existing_shard_member.status | default(0) in [200, 503]
 
+    # Skip it when the cluster was restored from the stanza it archives to: the stanza already exists,
+    # and the restore may run with read-only access to the repository.
     - name: Create pgbackrest stanza
       ansible.builtin.import_role:
         name: vitabaks.autobase.pgbackrest
         tasks_from: stanza_create
-      when: pgbackrest_install | default(false) | bool
+      when:
+        - pgbackrest_install | default(false) | bool
+        - >-
+          patroni_cluster_bootstrap_method != 'pgbackrest' or
+          pgbackrest_patroni_cluster_restore_command is not
+          search('(^|\s)--stanza=' ~ (pgbackrest_stanza | regex_escape) ~ '(\s|$)')
 
     - name: Install and configure pgbouncer
       ansible.builtin.import_role:
