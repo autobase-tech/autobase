@@ -42,7 +42,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "SELECT concat('\"', usename, '\" \"', passwd, '\"') FROM pg_shadow where usename != '{{ patroni_replication_username }}'"
       environment:
         PGPASSFILE: "{{ hostvars[groups.master[0]]._postgresql_cli_passfile_path }}"
@@ -77,7 +77,7 @@
         name: "{{ pgbouncer_auth_username }}"
         password: "{{ pgbouncer_auth_password | default(omit, true) }}"
         role_attr_flags: "LOGIN"
-        login_host: "{{ postgresql_admin_host }}"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
         login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
@@ -88,7 +88,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
         -d {{ pgbouncer_auth_dbname }} -tAXc
         "select exists(select proname from pg_proc where proname='user_search')"
       environment:
@@ -100,7 +100,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}
         -d {{ pgbouncer_auth_dbname }} -tAXc
         "CREATE FUNCTION user_search(uname TEXT) RETURNS TABLE (usename name, passwd text) AS
         $$

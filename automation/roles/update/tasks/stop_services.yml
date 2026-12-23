@@ -3,7 +3,7 @@
 - name: Check whether PostgreSQL is accepting connections
   become: true
   become_user: postgres
-  ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }}"
+  ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }}"
   register: pg_isready_result
   changed_when: false
   failed_when: false
@@ -14,7 +14,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -34,7 +34,7 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h {{ postgresql_admin_host | quote }}
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host | quote }}
         -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

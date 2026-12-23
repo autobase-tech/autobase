@@ -140,8 +140,15 @@ authentication. To use peer with a different name, configure a matching
 `postgresql_pg_ident` map and `postgresql_pg_hba` rule.
 
 Before upgrading, check any scripts relying on local `trust`. Explicit
-`postgresql_pg_hba` rules still take precedence. Set `patroni_use_unix_socket: false`
-to use loopback TCP for local administration with suitable credentials.
+`postgresql_pg_hba` rules still take precedence and must include a `local` rule
+for the superuser, such as `peer` or `scram-sha-256`.
+
+Autobase tasks connect to `postgresql_login_host`, the socket directory by
+default. If the current HBA rules do not allow socket connections yet, set
+`postgresql_login_host: "127.0.0.1"` to use TCP with a password. The tasks run on
+each database node, so use only a local address. This does not affect Patroni
+(see `patroni_use_unix_socket`), or PgBouncer, pgBackRest, the PostgreSQL
+exporter and `pg_upgrade`, which always use the socket.
 
 | `patroni_superuser_password` | Behavior |
 | --- | --- |
@@ -163,8 +170,9 @@ default passfile entries. Explicit `postgresql_pgpass` entries are preserved.
 Use distinct accounts for replication and other managed roles. Check existing
 HBA rules and verify access as the OS user before adopting a running cluster.
 
-This mode requires `patroni_use_unix_socket: true`. A new cluster also requires
-the `postgres` superuser name. For an in-place `pg_upgrade` with PgBouncer, set
+This mode requires `patroni_use_unix_socket: true` and a socket directory in
+`postgresql_login_host`. A new cluster also requires the `postgres` superuser
+name. For an in-place `pg_upgrade` with PgBouncer, set
 `pgbouncer_pool_pause: false`, because pausing the pools requires a password.
 
 Peer authentication applies only to local connections. Autobase uses remote

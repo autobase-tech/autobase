@@ -11,7 +11,7 @@
         password: "{{ prometheus_exporters_db_password }}"
         encrypted: true
         role_attr_flags: "LOGIN"
-        login_host: "{{ postgresql_admin_host }}"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
         login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
@@ -24,7 +24,7 @@
       community.postgresql.postgresql_membership:
         group: pg_monitor
         target_role: "{{ prometheus_exporters_db_user }}"
-        login_host: "{{ postgresql_admin_host }}"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
         login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"

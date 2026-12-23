@@ -3,4 +3,3 @@ patroni_standby_cluster_enabled: >-
   {{ patroni_standby_cluster.host | default('', true) | length > 0
      or patroni_standby_cluster.restore_command | default('', true) | length > 0 }}
 patroni_manage_superuser_password: "{{ patroni_superuser_password != 'none' }}"
-postgresql_admin_host: "{{ postgresql_unix_socket_dir if patroni_use_unix_socket | bool else '127.0.0.1' }}"

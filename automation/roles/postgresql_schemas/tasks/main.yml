@@ -6,7 +6,7 @@
     name: "{{ item.schema }}"
     owner: "{{ item.owner }}"
     login_db: "{{ item.db }}"
-    login_host: "{{ postgresql_admin_host }}"
+    login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"
     login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"

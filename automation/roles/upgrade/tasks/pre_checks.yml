@@ -75,7 +75,7 @@
   register: pg_current_version
   changed_when: false
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -110,7 +110,7 @@
   changed_when: false
   register: pg_current_datadir
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -266,7 +266,7 @@
         | default(hostvars[target_primary_host].bind_address, true)
         | default(hostvars[target_primary_host].inventory_hostname, true)
       }}
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups.get('source_cluster', []) or inventory_hostname in groups.get('target_cluster', [])
@@ -277,7 +277,7 @@
   register: pg_replication_state
   changed_when: false
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -306,7 +306,7 @@
   retries: 30 # 1 minute
   delay: 5
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -340,7 +340,7 @@
   retries: 30 # 1 minute
   delay: 2
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname not in groups.get('source_cluster', [])
@@ -429,7 +429,7 @@
   register: tablespace_location
   changed_when: false
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']

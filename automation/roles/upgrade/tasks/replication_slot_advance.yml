@@ -9,7 +9,7 @@
     from pg_replication_slots
     where slot_name = '{{ slot_name }}';"
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
     slot_name: "{{ (pg_subscription_slot_name ~ '_' ~ dbname) | lower | regex_replace('[^a-z0-9_]+', '_') }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -27,7 +27,7 @@
     index_var: idx
     label: "{{ slot_name }}_{{ '%02d' % (idx + 1) }}"
   vars:
-    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_old_bindir }}/psql -h {{ postgresql_login_host | quote }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
     slot_name: "{{ (pg_subscription_slot_name ~ '_' ~ dbname) | lower | regex_replace('[^a-z0-9_]+', '_') }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

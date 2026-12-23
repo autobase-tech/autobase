@@ -92,7 +92,7 @@
   become: true
   become_user: postgres
   ansible.builtin.command: >-
-    {{ pg_bin_dir }}/psql -h {{ postgresql_admin_host | quote }} -p {{ pg_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ pg_bin_dir }}/psql -h {{ postgresql_login_host | quote }} -p {{ pg_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select pg_reload_conf()"
   delegate_to: "{{ item }}"
   loop: "{{ groups.get(standby_source_group | default(''), []) }}"

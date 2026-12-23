@@ -11,7 +11,7 @@
     - name: Verify the default administrative socket and HBA rule
       ansible.builtin.assert:
         that:
-          - postgresql_admin_host == '/run/custom-postgresql'
+          - postgresql_login_host == '/run/custom-postgresql'
           - postgresql_pg_hba[0].user == 'postgres'
           - postgresql_pg_hba[0].method == 'peer'
 
@@ -29,15 +29,15 @@
           - postgresql_pgpass | length == 3
       no_log: true
 
-    - name: Use TCP and an explicit password
+    - name: Use an explicit password without Unix sockets in Patroni
       ansible.builtin.set_fact:
         patroni_use_unix_socket: false
         patroni_superuser_password: test-password
 
-    - name: Verify the TCP fallback and explicit credentials
+    - name: Verify the administrative socket does not depend on Patroni and explicit credentials are used
       ansible.builtin.assert:
         that:
-          - postgresql_admin_host == '127.0.0.1'
+          - postgresql_login_host == '/run/custom-postgresql'
           - "'localhost:5432:*:postgres:test-password' in postgresql_pgpass"
 
     - name: Leave the superuser password unmanaged
@@ -64,9 +64,9 @@
           ansible.builtin.assert:
             that: ansible_failed_result.assertion == 'not patroni_postgresql_use_pg_rewind | bool'
 
-    - name: Verify an unmanaged password requires Unix sockets
+    - name: Verify an unmanaged password requires Unix sockets for Patroni
       block:
-        - name: Check credential requirements over TCP
+        - name: Check credential requirements for Patroni over TCP
           ansible.builtin.include_role:
             name: vitabaks.autobase.pre_checks
             tasks_from: passwords
@@ -74,7 +74,25 @@
             patroni_use_unix_socket: false
             patroni_postgresql_use_pg_rewind: false
 
-        - name: Fail if TCP was accepted
+        - name: Fail if TCP was accepted for Patroni
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted Patroni connections over TCP without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'requires patroni_use_unix_socket=true' in ansible_failed_result.msg"
+
+    - name: Verify an unmanaged password requires Unix sockets for Autobase tasks
+      block:
+        - name: Check credential requirements for tasks over TCP
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            postgresql_login_host: 127.0.0.1
+            patroni_postgresql_use_pg_rewind: false
+
+        - name: Fail if TCP was accepted for tasks
           ansible.builtin.fail:
             msg: Unexpectedly accepted local administration over TCP without credentials.
       rescue:

@@ -204,6 +204,7 @@ postgresql_bin_dir: "\
   {% endif %}"
 postgresql_log_dir: "/var/log/postgresql"
 postgresql_unix_socket_dir: "/var/run/postgresql"
+postgresql_login_host: "{{ postgresql_unix_socket_dir }}" # Used by Autobase tasks to connect to the local PostgreSQL. Set "127.0.0.1" to use TCP.
 # Mount the statistics directory in tmpfs (if postgresql_version < 15)
 postgresql_stats_temp_directory_path: "/var/lib/pgsql_stats_tmp" # or 'none'
 postgresql_stats_temp_directory_size: "1024m"
