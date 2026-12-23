@@ -9,10 +9,10 @@
       ansible.builtin.copy:
         # Emit an empty string without a password. An empty template renders as None.
         content: |-
-          {{ '' -}}
           {% if _pgpass_password | length > 0 %}
           *:*:*:{{ _pgpass_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
+          {{ '' }}
         dest: "{{ _pgpass_path }}.upgrade"
         owner: postgres
         group: postgres

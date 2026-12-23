@@ -30,13 +30,13 @@
         # The PgDog line goes first: it only matches the PgDog admin database, for the MAINTENANCE commands.
         # Emit an empty string when both entries are absent. An empty template renders as None.
         content: |-
-          {{ '' -}}
           {% if _pgpass_pgdog_password | length > 0 %}
           *:{{ pgdog_listen_port }}:admin:{{ pgdog_admin_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_pgdog_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
           {% if _pgpass_password | length > 0 %}
           *:*:*:{{ _pgpass_username | regex_replace('([:\\])', '\\\1') }}:{{ _pgpass_password | regex_replace('([:\\])', '\\\1') }}
           {% endif %}
+          {{ '' }}
         dest: "{{ _pgpass_path }}"
         owner: postgres
         group: postgres
