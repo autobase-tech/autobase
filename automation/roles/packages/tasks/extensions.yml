@@ -25,7 +25,9 @@
     state: present
   vars:
     citus_package: >-
-      {% if ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 15 %}
+      {% if ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 18 %}
+      postgresql-{{ pg_version | default(postgresql_version) }}-citus-{{ citus_version | default('15.0') }}
+      {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int >= 15 %}
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-{{ citus_version | default('13.1') }}
       {% elif ansible_os_family == 'Debian' and pg_version | default(postgresql_version) | int == 14 %}
       postgresql-{{ pg_version | default(postgresql_version) }}-citus-12.1
