@@ -17,7 +17,7 @@
         timezone: "Etc/UTC"
         with_haproxy_load_balancing: false
         dcs_type: "etcd"
-        postgresql_version: 19
+        postgresql_version: 18
         synchronous_mode: true
         cacheable: true
       delegate_to: localhost
