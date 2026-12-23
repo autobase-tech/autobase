@@ -112,13 +112,14 @@
   vars:
     pg_source_settings: "{{ hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json }}"
 
+# pg_upgrade starts the new cluster with a copy of the old pg_hba.conf, which may require a password.
 - name: Create temporary password file for install user
   ansible.builtin.copy:
     dest: "{{ postgresql_home_dir }}/.pg_install_user_password"
     content: "{{ pg_install_user_password }}"
     mode: "0600"
   no_log: true
-  when: pg_install_user_password is defined
+  when: pg_install_user_password | length > 0
 
 # for Debian based use pg_createcluster, if the PostgreSQL configuration is not located in the data directory.
 # Note: Patroni failure is possible if the default postgresql config files are missing in the /etc/postgresql/...
@@ -140,7 +141,7 @@
     {% if pg_new_version | int >= 16 %}
     --set wal_level={{ (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).wal_level }}
     {% endif %}
-    {% if pg_install_user_password is defined %}
+    {% if pg_install_user_password | length > 0 %}
     --pwfile="{{ postgresql_home_dir }}/.pg_install_user_password"
     {% endif %}
     {% if (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).data_checksums == 'on' %}
@@ -169,7 +170,7 @@
     {% if pg_new_version | int >= 16 %}
     --set wal_level={{ (hostvars[patroni_shard_primaries[0]].pg_settings.stdout | from_json).wal_level }}
     {% endif %}
-    {% if pg_install_user_password is defined %}
+    {% if pg_install_user_password | length > 0 %}
     --pwfile={{ postgresql_home_dir }}/.pg_install_user_password
     {% endif %}
     {% if (pg_settings.stdout | from_json).data_checksums == 'on' %}
@@ -185,4 +186,4 @@
   ansible.builtin.file:
     path: "{{ postgresql_home_dir }}/.pg_install_user_password"
     state: absent
-  when: pg_install_user_password is defined
+  when: pg_install_user_password | length > 0

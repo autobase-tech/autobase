@@ -473,6 +473,8 @@
       when: ansible_os_family == "Debian" and
         postgresql_packages|join(" ") is not search("postgrespro")
 
+    # Patroni uses this pg_hba.conf during bootstrap. Peer only works for the "postgres" superuser, other names need a password.
+    # For them leave out --auth-host, because initdb requires a password file when both methods use passwords.
     - name: Prepare PostgreSQL | generate default PostgreSQL config files
       become: true
       become_user: postgres
@@ -483,8 +485,10 @@
         -e {{ postgresql_encoding }}
         --locale {{ postgresql_locale }}
         --
-        --auth-local peer
+        --auth-local {{ 'peer' if patroni_superuser_username == 'postgres' else postgresql_password_encryption_algorithm }}
+        {% if patroni_superuser_username == 'postgres' %}
         --auth-host {{ postgresql_password_encryption_algorithm }}
+        {% endif %}
       register: pg_createcluster_result
       failed_when: pg_createcluster_result.rc != 0
       when: (ansible_os_family == "Debian" and

@@ -51,6 +51,9 @@ pg_new_packages: "{{ postgresql_packages | map('regex_replace', postgresql_versi
 
 pg_old_packages_remove: true # remove old postgresql packages after upgrade
 
+# Password for the PostgreSQL install user (OID 10), used to connect to the old and new clusters during the upgrade.
+pg_install_user_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else '' }}"
+
 # Timeout (in seconds) to be used when starting/stopping PostgreSQL during the upgrade.
 pg_start_stop_timeout: 1800 # 30 minutes
 

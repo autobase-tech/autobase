@@ -258,7 +258,7 @@ See the [upgrade role defaults](defaults/main.yml) for the full list.
 | `max_transaction_sec` | `15` | Maximum transaction duration in seconds during the pre-checks. |
 | `upgrade_copy_files_to_all_server` | `[]` | Files to copy to nodes being upgraded, such as custom full-text search files. |
 | `pgbackrest_stanza_upgrade` | `true` | Run pgBackRest `stanza-upgrade` after PostgreSQL starts. |
-| `pg_install_user_password` | Unset | Optional password for the PostgreSQL install user (OID 10). The CLI passfile falls back to `patroni_superuser_password`. |
+| `pg_install_user_password` | `patroni_superuser_password` | Password for the PostgreSQL install user (OID 10), used to connect to the old and new clusters. Empty when the superuser password is unmanaged (`"none"`). |
 
 ### Client traffic settings
 
