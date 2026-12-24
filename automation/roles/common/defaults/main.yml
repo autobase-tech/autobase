@@ -213,6 +213,7 @@ postgresql_stats_temp_directory_size: "1024m"
 postgresql_users: []
 #  - { name: "monitoring_auth_username", password: "monitoring_user_password", flags: "LOGIN", role: "pg_monitor" } # monitoring Service Account
 #  - { name: "mydb-user", password: "mydb-user-pass", flags: "NOSUPERUSER", conn_limit: "10" }
+#  - { name: "report-user", password: "report-user-pass", configuration: { statement_timeout: "5min", TimeZone: "UTC" } } # ALTER ROLE ... SET
 #  - { name: "app-user", password: "app-user-pass", secret: "/backend/production/app-db" } # exported to this secret (full name, without secrets_prefix)
 #  - { name: "migrator", password: "migrator-pass", secret: false } # not exported to any secret
 #  - { name: "{{ pgbackrest_db_user }}", password: "", flags: "LOGIN", role: "pg_checkpoint,pg_read_all_settings,pg_read_all_stats" } # pgBackRest backup user (least privilege)
