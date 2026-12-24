@@ -94,6 +94,10 @@
     encrypted: true
     role_attr_flags: "{{ item.flags | default('LOGIN') }}"
     conn_limit: "{{ item.conn_limit | default(omit) }}"
+    # The module accepts only strings as values, while YAML reads "1000" without quotes as a number.
+    configuration: >-
+      {{ dict(item.configuration.keys() | zip(item.configuration.values() | map('string')))
+         if item.configuration | default({}, true) | length > 0 else omit }}
     login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"

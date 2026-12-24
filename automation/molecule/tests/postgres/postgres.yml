@@ -46,3 +46,19 @@
     fail_msg: >-
       Expected locale provider '{{ expected_locale_provider }}' and locale '{{ expected_locale }}', got {{ pg_locale_provider.query_result }}
     success_msg: "template0 and template1 use the configured locale provider ({{ postgresql_locale_provider | default('libc', true) }})"
+
+- name: Get the configuration parameters of the user
+  become: true
+  become_user: postgres
+  community.postgresql.postgresql_query:
+    query: "SELECT rolconfig FROM pg_roles WHERE rolname = 'db1_user'"
+    login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+    login_port: "{{ postgresql_port }}"
+    login_user: "{{ patroni_superuser_username }}"
+    login_db: template1
+  register: pg_user_configuration
+
+- name: Check that the configuration parameters of the user are set
+  ansible.builtin.assert:
+    that: pg_user_configuration.query_result[0].rolconfig | sort == ['lock_timeout=1500ms', 'log_min_duration_statement=1000']
+    fail_msg: "Unexpected configuration parameters of db1_user: {{ pg_user_configuration.query_result }}"
