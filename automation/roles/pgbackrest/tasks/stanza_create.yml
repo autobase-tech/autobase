@@ -31,6 +31,9 @@
         mode: "0750"
       when: repo1_type | lower == 'posix'
 
+    # WAL archiving is already enabled here. Until the stanza exists, the asynchronous archive-push keeps
+    # failing and restarting, and holds the archive lock while it runs, so stanza-create can fail with
+    # "unable to acquire lock" (exit code 50). Retry only in this case.
     - name: Create stanza "{{ pgbackrest_stanza | default('') }}"
       become: true
       become_user: postgres
@@ -39,6 +42,9 @@
       changed_when:
         - stanza_create_result.rc == 0
         - stanza_create_result.stdout is not search("already exists")
+      until: stanza_create_result.rc | default(0) != 50
+      retries: 10
+      delay: 5
       when: (repo1_type | lower == 'posix' and not (pgbackrest_repo_shared | default(false) | bool)) or
         inventory_hostname == patroni_bootstrap_host # run only on master if it's not posix or the posix repo is shared
   when:
@@ -78,6 +84,7 @@
         mode: "0750"
       when: repo1_path | default('') | length > 0
 
+    # Retry when another pgBackRest process holds the lock (exit code 50), see above.
     - name: Create stanza "{{ pgbackrest_stanza | default('') }}"
       become: true
       become_user: "{{ pgbackrest_repo_user }}"
@@ -96,6 +103,9 @@
       changed_when:
         - stanza_create_result.rc == 0
         - stanza_create_result.stdout is not search("already exists")
+      until: stanza_create_result.rc | default(0) != 50
+      retries: 10
+      delay: 5
   vars:
     pgbackrest_delegate: "{{ (groups.get('pgbackrest', []) | list | first) | default(inventory_hostname, true) }}"
   when:
