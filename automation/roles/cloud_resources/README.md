@@ -70,7 +70,9 @@ The zone placement variables apply to AWS, GCP and Azure; see [Availability zone
 | cloud_load_balancer_replica_sync | bool | false | Create a Load Balancer for synchronous replicas (requires synchronous_mode); ignored with PgDog |
 | cloud_load_balancer_replica_async | bool | false | Create a Load Balancer for asynchronous replicas (requires synchronous_mode); ignored with PgDog |
 | aws_nlb_client_routing_policy | string | availability_zone_affinity | NLB DNS client routing policy: `availability_zone_affinity`, `partial_availability_zone_affinity` or `any_availability_zone` |
-| aws_nlb_replica_cross_zone | bool | false | Cross-zone load balancing for replica NLBs (replica, sync, async). Always enabled for the primary and PgDog NLBs |
+| aws_nlb_cross_zone | bool | true | Cross-zone load balancing for the primary and PgDog NLBs |
+| aws_nlb_replica_cross_zone | bool | false | Cross-zone load balancing for replica NLBs (replica, sync, async) |
+| aws_nlb_preserve_client_ip | bool | `true` with `database_public_access: true` and non-empty `database_public_allowed_ips`, otherwise `false` | Pass client IP addresses to the servers (all NLBs); see [AWS Network Load Balancer](#aws-network-load-balancer) |
 | cloud_backup_storage_id | string | "" | Stable, globally unique backup storage ID. Adds a deterministic suffix to generated bucket and Azure Storage Account names; see [Backup storage names](#backup-storage-names). |
 | cloud_backup_storage_suffix | string | First 12 hex characters of SHA-256 of the ID, or empty | Optional explicit suffix for generated names. |
 | cloud_backup_bucket_name | string | Generated bucket name | Optional common name for S3, GCS, Spaces and Hetzner buckets. Provider-specific names override it. |
@@ -354,8 +356,11 @@ their DNS names and existing IP addresses are kept.
 With `aws_nlb_client_routing_policy: availability_zone_affinity` (default), clients that use the Route 53 Resolver of the VPC
 resolve the NLB IP address in their own zone, if it has a healthy target.
 
-- Primary NLB: cross-zone load balancing is always enabled, so the NLB node in any zone forwards connections to the primary
-  right after a failover, without waiting for DNS changes.
+- Primary NLB: with `aws_nlb_cross_zone: true` (default), the NLB node in any zone forwards connections to the primary
+  right after a failover, without waiting for DNS changes. With `aws_nlb_cross_zone: false`, DNS contains only the IP address
+  in the zone of the primary. After a failover or switchover to another zone, clients need the new DNS record (TTL 60 seconds).
+  Until then, they may reach the former primary, which is now a read-only replica, and writes fail.
+- PgDog NLB: `aws_nlb_cross_zone` applies as well. With `false`, the NLB node in a zone forwards connections only to PgDog instances in its own zone.
 - Replica NLBs: with `aws_nlb_replica_cross_zone: false` (default), reads stay in the client's zone when it has a healthy replica.
   The NLB node in a zone forwards connections only to targets in its own zone. If the zone has no healthy replica
   (for example, the zone of the primary), its IP address is removed from DNS and clients resolve the NLB in other zones.
@@ -364,6 +369,32 @@ resolve the NLB IP address in their own zone, if it has a healthy target.
   reach the primary through the replica endpoint until the record is refreshed, and replicas may receive uneven load.
   To make sure that such connections never use the primary, connect with `target_session_attrs=standby` (or `prefer-standby`),
   or set `aws_nlb_replica_cross_zone: true` to distribute connections across replicas in all zones.
+
+Client IP preservation is disabled by default (`aws_nlb_preserve_client_ip: false`), except for public access with `database_public_allowed_ips`.
+An NLB has one IP address per zone, and a client may use the same source port for connections to different NLB IP addresses. With cross-zone load balancing and client IP preservation,
+such connections reach the same server with the same source address and port, and the older connection hangs without a reset until the client's TCP timeout
+([AWS documentation](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-troubleshooting.html#intermittent-connection-failure)).
+
+With `aws_nlb_preserve_client_ip: false`:
+
+- Servers see the private IP addresses of the NLB instead of client addresses, for example in the connection pooler logs
+  and in `pg_hba` rules when clients connect to PostgreSQL without a pooler.
+- The Security Group of the servers no longer filters clients of the NLB by address: any client that can reach the NLB over the network
+  (for example, from a peered VPC) can open a connection. Database authentication still applies.
+- The Security Group of the servers must allow the database port (by default `6432` with a connection pooler, `5432` without it) from the NLB subnets.
+  The Security Group created by Autobase allows it from the whole VPC. With `cloud_firewall: false`, add this rule to your own Security Group
+  before you apply the change, otherwise new connections through the NLB fail.
+
+With `database_public_access: true` and a non-empty `database_public_allowed_ips`, client IP preservation stays enabled by default,
+because the Security Group of the servers needs client addresses to apply this list. Do not disable it, otherwise the database accepts
+connections from any address. As a result, connections of public clients may still hang as described above if the cluster has servers in several zones.
+To avoid this, set `aws_nlb_cross_zone: false`: each server is then reachable through only one IP address of the NLB.
+For the primary NLB, consider the effect on failover described above. Otherwise, configure TCP keepalive and `TCP_USER_TIMEOUT` (`tcp_user_timeout` in libpq) on the clients, so that they detect hung connections sooner.
+
+With `cloud_firewall: false`, Autobase does not apply `database_public_allowed_ips`. If your own Security Group restricts clients by address,
+set `aws_nlb_preserve_client_ip: true`, otherwise these restrictions no longer apply to clients of the NLB.
+
+A change applies only to new connections. Restart the connection pools of clients to move existing connections to the new mode.
 
 ##### PgDog load balancing
 
