@@ -83,8 +83,12 @@ cloud_load_balancer_names:
   sync: "{{ cluster_name }}-sync"
   async: "{{ cluster_name }}-async"
 
+# Pass client IP addresses to the servers. 'false' prevents hung connections when a client uses the same source port for several NLB IP addresses.
+# With 'false', the Security Group must allow the database port from the NLB subnets.
+aws_nlb_preserve_client_ip: "{{ database_public_access | bool and database_public_allowed_ips | default('', true) | length > 0 }}" # Keep 'true' if the Security Group restricts public clients by address.
 aws_nlb_client_routing_policy: "availability_zone_affinity" # NLB DNS client routing policy: 'availability_zone_affinity', 'partial_availability_zone_affinity' or 'any_availability_zone'.
-aws_nlb_replica_cross_zone: false # Cross-zone load balancing for replica NLBs. 'false' keeps reads in the client's zone when it has a healthy replica. Always enabled for the primary and PgDog NLBs.
+aws_nlb_cross_zone: true # Cross-zone load balancing for the primary and PgDog NLBs. With 'false', clients of the primary NLB depend on DNS changes after a failover to another zone.
+aws_nlb_replica_cross_zone: false # Cross-zone load balancing for replica NLBs (replica, sync, async). 'false' keeps reads in the client's zone when it has a healthy replica.
 
 # Bucket (if 'pgbackrest_install' or 'wal_g_install' is 'true')
 cloud_backup_storage_id: "" # Optional stable, globally unique ID (for example, a UUID). Keep it unchanged for the lifetime of the backup storage.

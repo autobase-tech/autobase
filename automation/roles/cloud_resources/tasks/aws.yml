@@ -673,7 +673,7 @@
         vpc_id: "{{ vpc_id }}"
         protocol: "TCP"
         port: "{{ target_port }}"
-        preserve_client_ip_enabled: true
+        preserve_client_ip_enabled: "{{ aws_nlb_preserve_client_ip | bool }}"
         health_check_protocol: "{{ 'tcp' if pgdog_install | bool else patroni_restapi_protocol | default('http') }}"
         health_check_port: "{{ pgdog_listen_port if pgdog_install | bool else patroni_restapi_port | default('8008') }}"
         health_check_path: "{{ omit if pgdog_install | bool else '/' ~ item }}"
@@ -710,7 +710,7 @@
             DefaultActions:
               - Type: forward
                 TargetGroupName: "{{ cluster_name }}-tg{{ '-' ~ item if item != 'pgdog' else '' }}"
-        cross_zone_load_balancing: "{{ true if item in ['primary', 'pgdog'] else aws_nlb_replica_cross_zone | bool }}"
+        cross_zone_load_balancing: "{{ (aws_nlb_cross_zone if item in ['primary', 'pgdog'] else aws_nlb_replica_cross_zone) | bool }}"
         scheme: "{{ 'internet-facing' if database_public_access | bool else 'internal' }}"
         wait: false
         state: present
