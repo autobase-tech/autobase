@@ -1,6 +1,7 @@
 ---
 # etcd, HAProxy with confd, keepalived holding the VIP, PgBouncer, pgBackRest
 dcs_type: "etcd"
+etcd_metrics_port: 2381 # etcd does not start if it cannot bind this port
 with_haproxy_load_balancing: true
 pgbouncer_install: true
 pgbackrest_install: true

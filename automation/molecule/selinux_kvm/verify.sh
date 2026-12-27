@@ -46,12 +46,12 @@ case "$VARIANT" in
     BACKUP_DOMAIN="walg_t"
     ;;
   pgdog)
-    PROCESSES="$PROCESSES pgdog:pgdog_t etcd:etcd_t vip-manager:vip_manager_t"
+    PROCESSES="$PROCESSES pgdog:pgdog_t etcd:etcd_t"
     PATHS="$PATHS /usr/local/bin/pgdog:pgdog_exec_t /pool:etc_t /pool/pgdog:pgdog_etc_t
       /pool/pgdog/pgdog.toml:pgdog_etc_t /pool/pgdog/users.toml:pgdog_etc_t
       /pool/tls:cert_t /pool/tls/server.key:cert_t
       /pool/tls/server.crt:cert_t /pool/tls/ca.crt:cert_t
-      /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t /usr/bin/vip-manager:vip_manager_exec_t
+      /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
       /var/log/pgbackrest:pgbackrest_log_t /var/lib/pgbackrest:pgbackrest_var_lib_t
       /var/spool/pgbackrest:pgbackrest_spool_t /usr/bin/pgbackrest:pgbackrest_exec_t"
     PERMISSIVE_DOMAINS="pgdog_t"
@@ -108,11 +108,14 @@ done
 
 leader=$(bash "$(dirname "$0")/leader.sh" "$INVENTORY")
 
-# The VIP is held by keepalived (default) or vip-manager (consul/pgdog) on exactly one node
-holders=$(for ip in $ips; do "${SSH[@]}" "root@$ip" "ip -o addr show | grep -q ' $VIP/' && echo $ip"; done)
-[ "$(echo "$holders" | grep -c .)" -eq 1 ] || fail "VIP $VIP is held by '${holders//$'\n'/ }', expected exactly one node"
-if [ "$VARIANT" != default ] && [ "$holders" != "$leader" ]; then
-  fail "VIP $VIP is on $holders, expected the leader $leader (vip-manager)"
+# The VIP is held by keepalived (default) or vip-manager (consul) on exactly one node;
+# PgDog does not support cluster_vip.
+if [ "$VARIANT" != pgdog ]; then
+  holders=$(for ip in $ips; do "${SSH[@]}" "root@$ip" "ip -o addr show | grep -q ' $VIP/' && echo $ip"; done)
+  [ "$(echo "$holders" | grep -c .)" -eq 1 ] || fail "VIP $VIP is held by '${holders//$'\n'/ }', expected exactly one node"
+  if [ "$VARIANT" = consul ] && [ "$holders" != "$leader" ]; then
+    fail "VIP $VIP is on $holders, expected the leader $leader (vip-manager)"
+  fi
 fi
 
 # WAL archiving (archive_command in postgresql_t) and a full backup started by systemd

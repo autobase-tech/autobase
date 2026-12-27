@@ -1,9 +1,10 @@
 ---
-# PgDog with TLS, etcd, vip-manager and pgBackRest on Rocky Linux 10.
+# PgDog with TLS, etcd and pgBackRest on Rocky Linux 10.
 dcs_type: "etcd"
 with_haproxy_load_balancing: false
 pgdog_install: true
 pgbouncer_install: false
+cluster_vip: "" # not supported with PgDog
 pgbackrest_install: true
 patroni_restapi_port: 18008
 # Exercise non-default paths and listener ports, including the optional HTTP endpoints.

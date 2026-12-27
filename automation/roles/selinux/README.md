@@ -38,14 +38,14 @@ Configures SELinux on RHEL-based hosts (RHEL, Rocky Linux, AlmaLinux, Oracle Lin
 | HAProxy | `haproxy_t` (base policy, enforcing) | `autobase_haproxy` | `with_haproxy_load_balancing` |
 | confd | `confd_t` | `autobase_confd` | `with_haproxy_load_balancing`, `confd_install` |
 | keepalived | `keepalived_t` (base policy, enforcing) | `autobase_keepalived` | HAProxy with `cluster_vip` |
-| vip-manager | `vip_manager_t` | `autobase_vip_manager` | `cluster_vip` without HAProxy |
+| vip-manager | `vip_manager_t` | `autobase_vip_manager` | `cluster_vip` without HAProxy and PgDog |
 
 pgBackRest and WAL-G change into their domain when PostgreSQL runs them as `archive_command`/`restore_command`,
 when Patroni runs them to create a replica, and when systemd or cron start them. The role also assigns port types
-for etcd (2379-2380), PgBouncer (`pgbouncer_listen_port`) and the enabled `consul_ports` (TCP, plus DNS and
+for etcd (2379-2380 and `etcd_metrics_port`), PgBouncer (`pgbouncer_listen_port`) and the enabled `consul_ports` (TCP, plus DNS and
 Serf LAN/WAN over UDP). Disabled Consul ports are ignored. Consul's binary, configuration, data, log and runtime
 paths are labelled using their configured values, including custom locations.
-On every PostgreSQL host with confinement enabled, it labels `postgresql_port` as `postgresql_port_t` and
+On every PostgreSQL host with confinement enabled, it labels the `postgresql_port` of all cluster nodes as `postgresql_port_t` and
 `patroni_restapi_port` as `http_port_t`, including non-default ports, independently of the selected pooler.
 For PgDog it labels `pgdog_listen_port`, and the optional `pgdog_healthcheck_port` and `pgdog_openmetrics_port`,
 as `pgdog_port_t`.

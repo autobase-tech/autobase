@@ -68,7 +68,7 @@ on:
 jobs:
   select:
     name: Select SELinux scenario
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
@@ -111,7 +111,7 @@ jobs:
   test:
     name: ${{ matrix.config.distro }} (${{ matrix.config.variant }})
     needs: select
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -141,7 +141,7 @@ jobs:
       - name: Install libvirt
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-kvm qemu-utils libvirt-daemon-system virtinst
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils libvirt-daemon-system virtinst
           sudo systemctl start libvirtd
           sudo virsh net-start default 2>/dev/null || true
 

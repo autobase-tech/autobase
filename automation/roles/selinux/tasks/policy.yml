@@ -28,7 +28,8 @@
                 and dcs_type | default('etcd') == 'consul' else [])
              + (['autobase_vip_manager'] if inventory_hostname in groups['postgres_cluster'] | default([])
                 and cluster_vip | default('') | length > 0
-                and not with_haproxy_load_balancing | default(false) | bool else [])
+                and not with_haproxy_load_balancing | default(false) | bool
+                and not pgdog_install | default(false) | bool else [])
              + (['autobase_walg'] if inventory_hostname in groups['postgres_cluster'] | default([])
                 and wal_g_install | default(false) | bool else []) }}
 
@@ -86,9 +87,12 @@
       register: selinux_build_result
       changed_when: "'SELinux policy installed' in selinux_build_result.stdout_lines"
 
-    - name: SELinux | assign the PostgreSQL listen port
+    # PgDog connects to every PostgreSQL node, and the port can be set per host.
+    - name: SELinux | assign the PostgreSQL listen ports
       community.general.seport:
-        ports: "{{ postgresql_port }}"
+        ports: >-
+          {{ groups['postgres_cluster'] | map('extract', hostvars)
+             | map(attribute='postgresql_port', default=postgresql_port) | map('string') | unique | list }}
         proto: tcp
         setype: postgresql_port_t
         state: present
@@ -119,9 +123,9 @@
         state: present
       when: "'autobase_patroni' in selinux_policy_modules"
 
-    - name: SELinux | assign the etcd client and peer ports
+    - name: SELinux | assign the etcd client, peer and metrics ports
       community.general.seport:
-        ports: "2379,2380"
+        ports: "{{ ['2379', '2380'] + ([etcd_metrics_port | string] if etcd_metrics_port | default('') | string | length > 0 else []) }}"
         proto: tcp
         setype: etcd_port_t
         state: present
@@ -186,9 +190,15 @@
         - { path: "{{ consul_configd_path }}", ftype: a, setype: consul_etc_t }
         - { path: "{{ consul_data_path }}", ftype: a, setype: consul_var_lib_t }
         - { path: "{{ consul_log_path }}", ftype: a, setype: consul_log_t }
-        - { path: "{{ consul_run_path }}", ftype: a, setype: consul_var_run_t }
+        - { path: "{{ selinux_consul_run_path }}", ftype: a, setype: consul_var_run_t }
       loop_control:
         label: "{{ item.path }}"
+      vars:
+        # semanage rejects a path that the policy defines as an alias: /run is an alias of
+        # /var/run before RHEL 10, and /var/run is an alias of /run since RHEL 10.
+        selinux_consul_run_path: >-
+          {{ consul_run_path | regex_replace('^(/var)?/run/',
+             '/run/' if ansible_distribution_major_version | int >= 10 else '/var/run/') }}
       when: "'autobase_consul' in selinux_policy_modules"
 
     - name: SELinux | assign the PgDog listener ports
@@ -199,7 +209,7 @@
         state: present
       loop: >-
         {{ ([pgdog_listen_port | default(6432), pgdog_healthcheck_port | default(''), pgdog_openmetrics_port | default('')]
-            | map('string') | reject('equalto', '') | unique | list) }}
+            | map('int') | select('gt', 0) | map('string') | unique | list) }}
       when: "'autobase_pgdog' in selinux_policy_modules"
 
     - name: SELinux | add file context rules for a custom PgDog configuration directory
