@@ -1,7 +1,8 @@
 ---
 - block:
     # The sefcontext and seport modules need the Python bindings; the packages role installs
-    # them too, but etcd and Consul are deployed before it runs.
+    # them too, but etcd and Consul are deployed before it runs. By default the role changes
+    # nothing on dedicated DCS and load balancer hosts, so they do not need the packages.
     - name: SELinux | make sure the Python bindings are present
       ansible.builtin.package:
         name:
@@ -12,6 +13,8 @@
       until: package_status is success
       delay: 5
       retries: 3
+      environment: "{{ proxy_env | default({}) }}"
+      when: selinux_postgresql_host | bool or selinux_confine_services | bool or selinux_state | default('') | length > 0
 
     - name: SELinux | set mode to "{{ selinux_state }}"
       ansible.posix.selinux:
