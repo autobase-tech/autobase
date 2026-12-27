@@ -90,8 +90,12 @@ glibc 2.39 or newer.
 - PgBouncer relabels both binary locations and its configuration, log and TLS directories during deployment and
   `config_pgcluster.yml`, including runs tagged `pgbouncer_conf`. On an existing cluster, restart PgBouncer
   one node at a time after enabling confinement; a reload does not change the running process's domain.
-- Not covered: pg_probackup, netdata, a dedicated pgBackRest repository host, and the Consul DNS forwarding
-  (dnsmasq/systemd-resolved).
+- Not confined: Netdata and the Prometheus exporters have no policy module and keep running as
+  `unconfined_service_t`.
+- Not supported with confinement: pg_probackup and the Consul DNS forwarding (dnsmasq/systemd-resolved).
+  The policy has no rules for them.
+- Not tested: a dedicated pgBackRest repository host. The policy allows pgBackRest on the database servers to
+  connect to it over SSH.
 - The `SELinux (KVM)` workflow deploys clusters on virtual machines with SELinux enabled (etcd with HAProxy,
   keepalived and pgBackRest; Consul with vip-manager and WAL-G; PgDog with TLS, etcd and pgBackRest on Rocky Linux 10)
   and fails if a service runs outside its domain,
