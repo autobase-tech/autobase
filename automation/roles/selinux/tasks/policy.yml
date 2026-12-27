@@ -108,7 +108,7 @@
 
     - name: SELinux | add file context rules for the Patroni log directory
       community.general.sefcontext:
-        target: "{{ patroni_log_dir }}(/.*)?"
+        target: "{{ patroni_log_dir | regex_escape }}(/.*)?"
         setype: patroni_log_t
         state: present
       when: "'autobase_patroni' in selinux_policy_modules"
@@ -131,7 +131,7 @@
 
     - name: SELinux | add file context rules for custom pgbouncer directories
       community.general.sefcontext:
-        target: "{{ item.path }}(/.*)?"
+        target: "{{ item.path | regex_escape }}(/.*)?"
         setype: "{{ item.setype }}"
         state: present
       loop:
@@ -224,9 +224,19 @@
       loop: "{{ selinux_tls_dirs }}"
       when: "'autobase_patroni' in selinux_policy_modules"
 
+    - name: SELinux | label the etcd executable in a custom binary directory
+      community.general.sefcontext:
+        target: "{{ selinux_etcd_binary | regex_escape }}"
+        ftype: f
+        setype: etcd_exec_t
+        state: present
+      when:
+        - "'autobase_etcd' in selinux_policy_modules"
+        - selinux_etcd_binary not in ['/usr/bin/etcd', '/usr/local/bin/etcd']
+
     - name: SELinux | add file context rules for a custom etcd data directory
       community.general.sefcontext:
-        target: "{{ etcd_data_dir }}(/.*)?"
+        target: "{{ etcd_data_dir | regex_escape }}(/.*)?"
         setype: etcd_var_lib_t
         state: present
       when:
@@ -236,21 +246,14 @@
     # autobase_pgbackrest.fc labels the default paths; custom ones from pgbackrest_conf need rules.
     - name: SELinux | add file context rules for custom pgBackRest paths
       community.general.sefcontext:
-        target: "{{ item.value | regex_replace('^(/var)?/run/', selinux_run_prefix) }}(/.*)?"
+        target: "{{ item.value | regex_replace('^(/var)?/run/', selinux_run_prefix) | regex_escape }}(/.*)?"
         setype: "{{ selinux_pgbackrest_path_types[item.option] }}"
         state: present
-      loop: "{{ pgbackrest_conf.global | default([]) | selectattr('option', 'in', selinux_pgbackrest_path_types.keys() | list) | list }}"
+      loop: "{{ selinux_pgbackrest_paths }}"
+      register: selinux_pgbackrest_contexts
       loop_control:
         label: "{{ item.option }}={{ item.value }}"
-      when:
-        - "'autobase_pgbackrest' in selinux_policy_modules"
-        - item.option != 'repo1-path' or pgbackrest_repo_type | default('posix') == 'posix'
-      vars:
-        selinux_pgbackrest_path_types:
-          log-path: pgbackrest_log_t
-          repo1-path: pgbackrest_var_lib_t
-          spool-path: pgbackrest_spool_t
-          lock-path: pgbackrest_tmp_t
+      when: "'autobase_pgbackrest' in selinux_policy_modules"
   when:
     - ansible_os_family == "RedHat"
     - ansible_selinux.status is defined

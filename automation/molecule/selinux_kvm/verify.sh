@@ -21,7 +21,9 @@ fail() {
 
 # process:domain and path:type expected on every node
 PROCESSES="patroni:patroni_t postgres:postgresql_t"
-PATHS="/pgdata:postgresql_db_t /pgdata/18/main:postgresql_db_t /pgwal/18/pg_wal:postgresql_db_t"
+PATHS="/pgdata:postgresql_db_t /pgdata/18:postgresql_db_t /pgdata/18/main:postgresql_db_t
+  /pgwal:postgresql_db_t /pgwal/18:postgresql_db_t /pgwal/18/pg_wal:postgresql_db_t
+  /pgdata/neighbor/keep:usr_t"
 POOLER=PgBouncer
 POOLER_PORT=6432
 if [ "$VARIANT" != pgdog ]; then
@@ -31,7 +33,7 @@ fi
 case "$VARIANT" in
   default)
     PROCESSES="$PROCESSES etcd:etcd_t haproxy:haproxy_t confd:confd_t keepalived:keepalived_t"
-    PATHS="$PATHS /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
+    PATHS="$PATHS /opt/etcd+test.1/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
       /var/log/pgbackrest:pgbackrest_log_t /var/lib/pgbackrest:pgbackrest_var_lib_t
       /var/spool/pgbackrest:pgbackrest_spool_t /usr/bin/pgbackrest:pgbackrest_exec_t
       /etc/haproxy/haproxy.cfg:haproxy_conf_t /usr/local/bin/confd:confd_exec_t /etc/confd:confd_etc_t
@@ -89,9 +91,12 @@ for ip in $ips; do
     [ "${type:-pgbackrest_tmp_t}" = pgbackrest_tmp_t ] || fail "$ip: /tmp/pgbackrest is $type, expected pgbackrest_tmp_t"
   fi
 
-  for domain in $PERMISSIVE_DOMAINS; do
-    "${SSH[@]}" "root@$ip" "semanage permissive -l | grep -qx $domain" && fail "$ip: $domain is a permissive domain"
-  done
+  if [ -n "$PERMISSIVE_DOMAINS" ]; then
+    permissive=$("${SSH[@]}" "root@$ip" 'semanage permissive -l') || fail "$ip: cannot list permissive domains"
+    for domain in $PERMISSIVE_DOMAINS; do
+      grep -qx "$domain" <<<"$permissive" && fail "$ip: $domain is a permissive domain"
+    done
+  fi
 
   if [ "$VARIANT" = pgdog ]; then
     "${SSH[@]}" "root@$ip" bash -s < "$(dirname "$0")/pgdog.sh" \

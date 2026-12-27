@@ -1,7 +1,7 @@
 ---
 # Create a stanza locally (if "pgbackrest_repo_host" is not set)
 - block:
-    - name: Get repo1-path and repo1-type value
+    - name: Get repo1-path value
       ansible.builtin.set_fact:
         repo1_path: >-
           {{
@@ -12,15 +12,6 @@
               | first
             ) | default('/var/lib/pgbackrest', true)
           }}
-        repo1_type: >-
-          {{
-            (pgbackrest_conf['global']
-              | selectattr('option', 'equalto', 'repo1-type')
-              | map(attribute='value')
-              | list
-              | first
-            ) | default('posix', true)
-          }}
 
     - name: "Make sure the {{ repo1_path | default('/var/lib/pgbackrest') }} directory exists"
       ansible.builtin.file:
@@ -29,7 +20,7 @@
         owner: postgres
         group: postgres
         mode: "0750"
-      when: repo1_type | lower == 'posix'
+      when: pgbackrest_repo_local | bool
 
     # WAL archiving is already enabled here. Until the stanza exists, the asynchronous archive-push keeps
     # failing and restarting, and holds the archive lock while it runs, so stanza-create can fail with
@@ -45,7 +36,7 @@
       until: stanza_create_result.rc | default(0) != 50
       retries: 10
       delay: 5
-      when: (repo1_type | lower == 'posix' and not (pgbackrest_repo_shared | default(false) | bool)) or
+      when: (pgbackrest_repo_local | bool and not (pgbackrest_repo_shared | default(false) | bool)) or
         inventory_hostname == patroni_bootstrap_host # run only on master if it's not posix or the posix repo is shared
   when:
     - pgbackrest_repo_host | length < 1

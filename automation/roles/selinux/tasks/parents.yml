@@ -1,46 +1,55 @@
 ---
-# Custom paths such as /pool/pgdog need searchable parents as well. Preserve all
-# existing context rules, and label only parents whose expected type is default_t.
-- name: SELinux | find service parent directories
+# Validate recursive targets on the managed host, including paths through symlinks.
+# Keep the full parent list even when the rules predate the directories themselves.
+- name: SELinux | find parent directories
   ansible.builtin.shell: |
-    set -o pipefail
+    set -eo pipefail
     for path in {{ selinux_relabel_paths | map('quote') | join(' ') }}; do
-      dir=$(dirname "$path")
-      while [ "$dir" != "/" ] && [ "$dir" != "." ]; do
+      resolved=$(realpath -m -- "$path")
+      if [[ "$path" != /* || "$resolved" == / || "$path/" == */../* ]]; then
+        echo "Unsafe SELinux relabel path: $path" >&2
+        exit 1
+      fi
+      dir=$(dirname -- "$path")
+      while [ "$dir" != "/" ]; do
         printf '%s\n' "$dir"
-        dir=$(dirname "$dir")
+        dir=$(dirname -- "$dir")
       done
     done | sort -u
   args:
     executable: /bin/bash
-  register: selinux_service_parents
+  register: selinux_parents
   changed_when: false
+  check_mode: false
 
-- name: SELinux | check the expected contexts of the service parent directories
+# Use the directory type even if the directory does not yet exist.
+- name: SELinux | check the expected contexts of the parent directories
   ansible.builtin.command: matchpathcon -m dir -n {{ item | quote }}
-  loop: "{{ selinux_service_parents.stdout_lines }}"
-  register: selinux_service_parent_contexts
+  loop: "{{ selinux_parents.stdout_lines }}"
+  register: selinux_parent_contexts
   changed_when: false
+  check_mode: false
 
-- name: SELinux | add file context rules for the service parent directories
+- name: SELinux | add exact rules only for parents without a file context
   community.general.sefcontext:
     target: "{{ item.item | regex_escape }}"
     ftype: d
-    setype: etc_t
+    setype: "{{ selinux_parent_type | default('etc_t') }}"
     state: present
-  loop: "{{ selinux_service_parent_contexts.results }}"
+  loop: "{{ selinux_parent_contexts.results }}"
   loop_control:
     label: "{{ item.item }}"
   when: "':default_t:' in item.stdout"
 
-# Do not recurse through a shared parent: other services may have data there.
-# Missing parents get their label when the service role calls this again after creating them.
-# Reapply existing rules too, so an interrupted relabel is retried on the next run.
-- name: SELinux | apply file contexts to the service parent directories
+# Apply existing rules too, including after mkdir or an interrupted run. Never
+# recurse through a shared mount or relabel data belonging to neighbouring services.
+- name: SELinux | apply file contexts to existing parent directories
   ansible.builtin.shell: |
-    if [ -d {{ item | quote }} ]; then
-      restorecon -v -- {{ item | quote }}
-    fi
-  loop: "{{ selinux_service_parents.stdout_lines }}"
-  register: selinux_service_parent_relabel
-  changed_when: selinux_service_parent_relabel.stdout | length > 0
+    set -e
+    for dir in {{ selinux_parents.stdout_lines | map('quote') | join(' ') }}; do
+      if [ -d "$dir" ]; then
+        restorecon -v -- "$dir"
+      fi
+    done
+  register: selinux_parent_relabel
+  changed_when: selinux_parent_relabel.stdout | length > 0

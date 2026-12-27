@@ -23,6 +23,18 @@
         - absent
         - directory
 
+    - name: Apply SELinux file contexts to the recreated WAL directory
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.selinux
+        tasks_from: postgresql
+        apply:
+          become: true
+          become_user: root
+          tags: patroni, custom_wal_dir, point_in_time_recovery
+      vars:
+        selinux_postgresql_paths:
+          - { path: "{{ postgresql_wal_dir }}", setype: postgresql_db_t }
+
     - name: Make sure rsync is installed (for synchronize wal dir)
       ansible.builtin.package:
         name:

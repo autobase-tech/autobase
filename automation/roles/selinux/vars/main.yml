@@ -16,3 +16,25 @@ selinux_postgresql_host: "{{ inventory_hostname in groups['postgres_cluster'] | 
 selinux_postgresql_data_dir: "{{ postgresql_data_dir }}"
 selinux_postgresql_wal_dir: "{{ postgresql_wal_dir | default('') }}"
 selinux_postgresql_bin_dir: "{{ postgresql_bin_dir }}"
+
+selinux_pgbackrest_path_types:
+  log-path: pgbackrest_log_t
+  repo1-path: pgbackrest_var_lib_t
+  spool-path: pgbackrest_spool_t
+  lock-path: pgbackrest_tmp_t
+selinux_pgbackrest_paths: >-
+  {{ pgbackrest_conf.global | default([], true)
+     | selectattr('option', 'in', selinux_pgbackrest_path_types.keys() | list)
+     | rejectattr('option', 'in', [] if pgbackrest_repo_local else ['repo1-path']) | list
+     if pgbackrest_install | default(false) | bool else [] }}
+
+selinux_etcd_binary: "{{ etcd_bin_dir | regex_replace('/+$', '') }}/etcd"
+selinux_etcd_paths: ["{{ selinux_etcd_binary }}", "{{ etcd_data_dir }}"]
+selinux_consul_paths:
+  - "{{ consul_binary }}"
+  - /usr/bin/consul
+  - "{{ consul_config_path }}"
+  - "{{ consul_configd_path }}"
+  - "{{ consul_data_path }}"
+  - "{{ consul_log_path }}"
+  - "{{ consul_run_path }}"

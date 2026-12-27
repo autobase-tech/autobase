@@ -3,84 +3,26 @@
 # The distribution policy already labels the default locations (/var/lib/pgsql, /var/log/postgresql);
 # custom ones such as /pgdata are default_t without these rules, and their parent directories too.
 - block:
-    - name: SELinux | build the list of PostgreSQL directories to label
-      ansible.builtin.set_fact:
+    - name: SELinux | label PostgreSQL data, log and WAL directories
+      ansible.builtin.import_tasks: postgresql.yml
+      vars:
         selinux_postgresql_paths: >-
           {{ [{'path': selinux_postgresql_data_dir, 'setype': 'postgresql_db_t'},
               {'path': postgresql_log_dir, 'setype': 'postgresql_log_t'}]
              + ([{'path': selinux_postgresql_wal_dir, 'setype': 'postgresql_db_t'}]
                 if selinux_postgresql_wal_dir | length > 0 else []) }}
 
-    - name: SELinux | add file context rules for the PostgreSQL directories
-      community.general.sefcontext:
-        target: "{{ item.path }}(/.*)?"
-        setype: "{{ item.setype }}"
-        state: present
-      loop: "{{ selinux_postgresql_paths }}"
-      register: selinux_fcontext_result
-
     # Without this type Patroni would start PostgreSQL in its own domain, where it cannot open
     # its port. autobase_patroni.fc labels the PGDG paths (/usr/pgsql-<version>/bin).
     - name: SELinux | add file context rules for the PostgreSQL server executables in a custom directory
       community.general.sefcontext:
-        target: "{{ selinux_postgresql_bin_dir }}/(postgres|initdb|pg_ctl)"
+        target: "{{ selinux_postgresql_bin_dir | regex_escape }}/(postgres|initdb|pg_ctl)"
         ftype: f
         setype: postgresql_exec_t
         state: present
       when:
         - selinux_confine_services | bool
         - selinux_postgresql_bin_dir is not match('/usr/pgsql-[0-9.]+/bin/?$')
-
-    # A confined process cannot search a default_t directory, so /pgdata in /pgdata/18/main
-    # needs a label as well. Only parents without any other file context are touched.
-    # "-m dir": for a missing /pgdata, matchpathcon returns the type of regular files in "/".
-    - name: SELinux | find parent directories without a file context
-      ansible.builtin.shell: |
-        set -o pipefail
-        for path in {{ selinux_postgresql_paths | map(attribute='path') | map('quote') | join(' ') }}; do
-          dir=$(dirname "$path")
-          while [ "$dir" != "/" ]; do
-            matchpathcon -m dir -n "$dir" | grep -q ':default_t:' && echo "$dir"
-            dir=$(dirname "$dir")
-          done
-        done | sort -u
-      args:
-        executable: /bin/bash
-      register: selinux_unlabelled_parents
-      changed_when: false
-
-    - name: SELinux | add file context rules for the parent directories
-      community.general.sefcontext:
-        target: "{{ item }}"
-        ftype: d
-        setype: postgresql_db_t
-        state: present
-      loop: "{{ selinux_unlabelled_parents.stdout_lines }}"
-      register: selinux_fcontext_parents_result
-
-    - name: SELinux | check the labels of the PostgreSQL directories
-      ansible.builtin.shell: |
-        [ -e {{ item.path | quote }} ] || exit 0
-        matchpathcon -V {{ item.path | quote }}
-      loop: "{{ selinux_postgresql_paths }}"
-      register: selinux_label_check
-      changed_when: false
-      failed_when: false
-
-    # restorecon walks the whole tree, so it only runs when a rule changed or a label is wrong.
-    - name: SELinux | apply the file contexts
-      ansible.builtin.command: >-
-        restorecon -R -v {{ item.item.path | quote }}
-        {{ selinux_unlabelled_parents.stdout_lines | map('quote') | join(' ') }}
-      loop: "{{ selinux_label_check.results }}"
-      loop_control:
-        label: "{{ item.item.path }}"
-      register: selinux_restorecon_result
-      changed_when: selinux_restorecon_result.stdout | length > 0
-      when:
-        - item.stdout | length > 0
-        - selinux_fcontext_result is changed or selinux_fcontext_parents_result is changed
-          or 'verified' not in item.stdout
   when:
     - ansible_os_family == "RedHat"
     - ansible_selinux.status is defined
@@ -94,12 +36,16 @@
 - name: SELinux | apply the file contexts to the Patroni, PostgreSQL, TLS and pgBackRest files
   ansible.builtin.include_tasks: relabel.yml
   vars:
+    # Avoid walking an unchanged local backup repository on every run.
+    selinux_check_label_first: >-
+      {{ selinux_pgbackrest_contexts.results | default([]) | rejectattr('changed')
+         | map(attribute='item') | selectattr('option', 'equalto', 'repo1-path') | map(attribute='value') | first | default('')
+         if 'selinux' not in ansible_run_tags else '' }}
     selinux_relabel_paths: >-
       {{ ['/usr/bin/patroni', '/usr/local/bin/patroni', patroni_log_dir]
          + ['postgres', 'initdb', 'pg_ctl'] | map('regex_replace', '^', selinux_postgresql_bin_dir + '/') | list
          + selinux_tls_dirs
-         + ['/usr/bin/pgbackrest', '/tmp/pgbackrest']
-         + (pgbackrest_conf.global | default([]) | selectattr('option', 'in', ['log-path', 'repo1-path', 'spool-path', 'lock-path'])
-            | map(attribute='value') | list) }}
+         + (['/usr/bin/pgbackrest', '/tmp/pgbackrest'] + (selinux_pgbackrest_paths | map(attribute='value') | list)
+            if pgbackrest_install | default(false) | bool else []) }}
   when: selinux_postgresql_host | bool
   tags: selinux, selinux_contexts

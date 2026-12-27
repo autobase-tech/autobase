@@ -453,14 +453,6 @@
     mode: "02775"
   tags: patroni, point_in_time_recovery
 
-- name: Prepare PostgreSQL | apply SELinux file contexts to the PostgreSQL directories
-  ansible.builtin.include_role:
-    name: vitabaks.autobase.selinux
-    tasks_from: contexts
-    apply:
-      tags: patroni, point_in_time_recovery, selinux
-  tags: patroni, point_in_time_recovery, selinux
-
 - block: # when postgresql NOT exists or PITR
     # for Debian based distros only
     # patroni bootstrap failure is possible if the PostgreSQL config files are missing
@@ -536,6 +528,14 @@
       when: patroni_cluster_bootstrap_method != "pgbackrest" or pgbackrest_patroni_cluster_clean_bootstrap | default(false)
   when: not postgresql_exists | default(false) | bool or patroni_cluster_bootstrap_method != "initdb"
   tags: patroni, point_in_time_recovery
+
+- name: Prepare PostgreSQL | apply SELinux file contexts to the PostgreSQL directories
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: contexts
+    apply:
+      tags: patroni, point_in_time_recovery, selinux
+  tags: patroni, point_in_time_recovery, selinux
 
 - block: # when postgresql exists
     - block: # for master only

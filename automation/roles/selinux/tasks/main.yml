@@ -36,3 +36,35 @@
 
 - name: SELinux | label the PostgreSQL directories
   ansible.builtin.import_tasks: contexts.yml
+
+# config_pgcluster does not run the DCS or balancer installation roles. Apply
+# their rules to existing files before removing any permissive exceptions.
+- block:
+    - name: SELinux | relabel existing DCS and load balancer files
+      ansible.builtin.include_tasks: relabel.yml
+      vars:
+        selinux_relabel_paths: >-
+          {{ (selinux_etcd_paths if 'autobase_etcd' in selinux_policy_modules else [])
+             + (selinux_consul_paths if 'autobase_consul' in selinux_policy_modules else [])
+             + (['/etc/haproxy'] if 'autobase_haproxy' in selinux_policy_modules else [])
+             + (['/usr/local/bin/confd', '/etc/confd'] if 'autobase_confd' in selinux_policy_modules else []) }}
+      when: selinux_configure_existing | default(false) | bool or 'selinux' in ansible_run_tags
+
+    - name: SELinux | enable HAProxy backend connections
+      ansible.posix.seboolean:
+        name: haproxy_connect_any
+        state: true
+        persistent: true
+      when: "'autobase_haproxy' in selinux_policy_modules"
+
+    - name: SELinux | remove permissive exceptions for confined load balancers
+      community.general.selinux_permissive:
+        name: "{{ item }}_t"
+        permissive: false
+      loop: [haproxy, keepalived]
+      when: "('autobase_' ~ item) in selinux_policy_modules"
+  when:
+    - ansible_os_family == 'RedHat'
+    - ansible_selinux.status | default('') == 'enabled'
+    - selinux_confine_services | bool
+  tags: selinux

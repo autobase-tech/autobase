@@ -62,10 +62,32 @@ during installation and version updates, and the configuration, TLS and WAL file
 service starts or reloads. PgDog requires a RHEL 10 compatible host because its release binaries require
 glibc 2.39 or newer.
 
+## Enabling confinement on an existing cluster
+
+Set `selinux_confine_services: true` in the cluster configuration. Run the following from the
+`automation` directory with the full inventory and the same variables used for deployment.
+
+```sh
+ansible-playbook -i inventory.yml playbooks/config_pgcluster.yml --tags selinux
+```
+
+This includes managed etcd, Consul and load balancer hosts, even when they are separate from the
+database nodes. A single-shard run skips dedicated infrastructure. The role applies labels to existing
+files, including the executable in a custom `etcd_bin_dir`, and removes permissive exceptions for
+managed HAProxy and keepalived domains. An error removing an exception fails the run.
+
+Restart services one node at a time to enter their new domains. Preserve DCS quorum and restart
+Patroni on replicas first. Check the process domains with `ps -eZ` and the exceptions with
+`semanage permissive -l`.
+
 ## Notes
 
-- Running processes keep their domain until they restart. The role restarts nothing; on an existing cluster,
-  restart the services one node at a time (replicas first for Patroni).
+- The role does not restart services. Running processes keep their domain until they restart.
+- PostgreSQL parents receive exact, non-recursive labels. Patroni reapplies the data and WAL labels
+  after recreating directories. Both upgrade playbooks also relabel a recreated WAL directory before copying files.
+- Only a local POSIX pgBackRest repository is labelled on the database host. Object storage prefixes
+  and paths on remote repository hosts are excluded. Normal runs skip the recursive scan of an unchanged,
+  correctly labelled repository root. An explicit `--tags selinux` run checks the whole repository.
 - Policy modules are compiled on the host (`selinux-policy-devel`). Checksums of successfully installed sources
   are stored beside the modules; failed builds or loads are retried on the next run. Existing installations
   without a checksum record are rebuilt once. Unchanged, loaded modules are skipped.

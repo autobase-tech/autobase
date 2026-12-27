@@ -18,7 +18,11 @@
     - name: SELinux | apply file contexts to {{ selinux_relabel_paths | join(', ') }}
       ansible.builtin.shell: |
         set -e
+        check_label_first={{ selinux_check_label_first | default('') | quote }}
         for path in {{ selinux_relabel_paths | map('quote') | join(' ') }}; do
+          if [ "$path" = "$check_label_first" ] && [ -d "$path" ] && matchpathcon -V "$path" >/dev/null; then
+            continue
+          fi
           if [ -e "$path" ] || [ -L "$path" ]; then
             restorecon -R -v -- "$path"
           fi

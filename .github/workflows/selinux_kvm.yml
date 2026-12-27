@@ -33,6 +33,8 @@ on:
       - main
     paths:
       - "automation/roles/selinux/**"
+      - "automation/playbooks/config_pgcluster.yml"
+      - "automation/roles/upgrade/tasks/custom_wal_dir.yml"
       - "automation/roles/patroni/**"
       - "automation/roles/pgbackrest/**"
       - "automation/roles/wal_g/**"
@@ -51,6 +53,8 @@ on:
       - main
     paths:
       - "automation/roles/selinux/**"
+      - "automation/playbooks/config_pgcluster.yml"
+      - "automation/roles/upgrade/tasks/custom_wal_dir.yml"
       - "automation/roles/patroni/**"
       - "automation/roles/pgbackrest/**"
       - "automation/roles/wal_g/**"
@@ -165,6 +169,8 @@ jobs:
           sleep 20
           for ip in $ips; do
             for _ in $(seq 1 60); do $SSH "root@$ip" true 2>/dev/null && break; sleep 5; done
+            # A recursive restorecon on the shared parent would reset this unrelated file.
+            $SSH "root@$ip" 'mkdir -p /pgdata/neighbor && touch /pgdata/neighbor/keep && chcon -t usr_t /pgdata/neighbor/keep'
             echo "$ip: $($SSH "root@$ip" 'getenforce; uname -r' | tr '\n' ' ')"
           done
 
@@ -183,6 +189,12 @@ jobs:
           pip install -q netaddr jmespath
           ansible-galaxy collection install -r automation/requirements.yml
 
+      - name: Check local and remote pgBackRest path selection
+        working-directory: automation
+        run: |
+          . ../.venv/bin/activate
+          ansible-playbook -i localhost, molecule/selinux_kvm/paths.yml
+
       - name: Deploy cluster
         id: deploy
         continue-on-error: true
@@ -196,6 +208,17 @@ jobs:
       - name: Collect after deploy
         if: always()
         run: bash automation/molecule/selinux_kvm/collect.sh "$INVENTORY" "$OUT" deploy
+
+      - name: Reapply SELinux to existing services
+        if: steps.deploy.outcome == 'success' && matrix.config.variant == 'default'
+        working-directory: automation
+        run: |
+          . ../.venv/bin/activate
+          # Reproduce the old file label and permissive exceptions on the test VMs.
+          ansible -i "$INVENTORY" balancers -m ansible.builtin.shell -a \
+            'chcon -t bin_t /opt/etcd+test.1/etcd && semanage permissive -a haproxy_t && semanage permissive -a keepalived_t'
+          ansible-playbook -i "$INVENTORY" playbooks/config_pgcluster.yml --tags selinux \
+            -e @molecule/selinux_kvm/vars.yml -e @molecule/selinux_kvm/vars_default.yml -e selinux_state="$SELINUX"
 
       - name: Check PgDog before switchover
         id: pgdog

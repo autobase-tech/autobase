@@ -105,13 +105,13 @@
   when: add_balancer is defined and add_balancer|bool
   tags: keepalived_conf, keepalived
 
-# With selinux_confine_services the domain stays (or becomes again) enforcing; the base policy
-# already runs the check script in keepalived_unconfined_script_t.
-- name: Selinux | Set the keepalived_t domain to {{ 'enforcing' if selinux_confine_services | default(false) | bool else 'permissive' }}
+# The SELinux role removes the exception once the service policy is installed.
+- name: SELinux | allow permissive keepalived without service confinement
   community.general.selinux_permissive:
     name: keepalived_t
-    permissive: "{{ not (selinux_confine_services | default(false) | bool) }}"
-  when: ansible_selinux.status is defined and
-    ansible_selinux.status == 'enabled'
+    permissive: true
+  when:
+    - ansible_selinux.status | default('') == 'enabled'
+    - not selinux_confine_services | default(false) | bool
   ignore_errors: true # noqa ignore-errors
   tags: keepalived, keepalived_selinux

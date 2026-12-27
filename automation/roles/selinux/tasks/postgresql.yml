@@ -1,0 +1,34 @@
+---
+# Also called for a freshly recreated WAL directory before copying WAL into it.
+- block:
+    - name: SELinux | add file context rules for the PostgreSQL directories
+      community.general.sefcontext:
+        target: "{{ item.path | regex_escape }}(/.*)?"
+        setype: "{{ item.setype }}"
+        state: present
+      loop: "{{ selinux_postgresql_paths }}"
+      register: selinux_fcontext_result
+
+    - name: SELinux | apply exact directory labels to PostgreSQL parents
+      ansible.builtin.import_tasks: parents.yml
+      vars:
+        selinux_relabel_paths: "{{ selinux_postgresql_paths | map(attribute='path') | list }}"
+        selinux_parent_type: postgresql_db_t
+
+    # Check each tree independently. A new log directory must not trigger a scan of PGDATA.
+    - name: SELinux | apply PostgreSQL file contexts
+      ansible.builtin.shell: |
+        set -e
+        path={{ item.item.path | quote }}
+        if [ -d "$path" ] && { {{ item.changed | default(false) | ternary('true', 'false') }} || ! matchpathcon -V "$path" >/dev/null; }; then
+          restorecon -R -v -- "$path"
+        fi
+      loop: "{{ selinux_fcontext_result.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+      register: selinux_restorecon_result
+      changed_when: selinux_restorecon_result.stdout | length > 0
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_selinux.status | default('') == 'enabled'
+  tags: selinux, selinux_contexts

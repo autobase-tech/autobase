@@ -44,6 +44,12 @@
           - --no-same-owner
         remote_src: true
 
+    - name: Ensure the custom etcd binary directory exists
+      ansible.builtin.file:
+        path: "{{ etcd_bin_dir }}"
+        state: directory
+      when: etcd_bin_dir not in ['/usr/bin', '/usr/local/bin']
+
     - name: Copy "etcd" and "etcdctl" binary files to {{ etcd_bin_dir | default('/usr/local/bin') }}
       ansible.builtin.copy:
         src: "/tmp/{{ etcd_package_repo.split('.tar.gz')[0] | basename }}/{{ item }}"
@@ -165,7 +171,7 @@
     apply:
       tags: etcd, etcd_start, selinux
   vars:
-    selinux_relabel_paths: ["{{ etcd_bin_dir | default('/usr/local/bin') }}/etcd", "{{ etcd_data_dir }}"]
+    selinux_relabel_paths: "{{ selinux_etcd_paths }}"
   tags: etcd, etcd_start, selinux
 
 - name: Start etcd service and check cluster health
