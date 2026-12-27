@@ -132,9 +132,13 @@ bootstrap:
       use_pg_rewind: {{ patroni_postgresql_use_pg_rewind |string |d(false, true) |lower }}
       use_slots: true
       parameters:
-      {% for parameter in postgresql_parameters_dcs %}
+      {% set archiving_disabled = disable_archive_command | default(false) | bool and patroni_cluster_bootstrap_method != 'initdb' %}
+      {% for parameter in postgresql_parameters_dcs if not (archiving_disabled and parameter.option == 'archive_command') %}
         {{ parameter.option }}: "{{ parameter.value }}"
       {% endfor %}
+      {% if archiving_disabled %}
+        archive_command: "/bin/true"
+      {% endif %}
     {% if patroni_standby_cluster_enabled %}
     standby_cluster:
       {% if patroni_standby_cluster.host | default('', true) | length > 0 %}
