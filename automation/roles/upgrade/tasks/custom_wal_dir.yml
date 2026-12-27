@@ -30,6 +30,7 @@
       vars:
         selinux_postgresql_paths:
           - { path: "{{ pg_new_wal_dir }}", setype: postgresql_db_t }
+      when: ansible_os_family == "RedHat"
 
     - name: "Synchronize {{ pg_new_datadir | default('') }}/pg_wal to {{ pg_new_wal_dir | default('') }}"
       become: true

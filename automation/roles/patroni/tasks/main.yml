@@ -535,6 +535,7 @@
     tasks_from: contexts
     apply:
       tags: patroni, point_in_time_recovery, selinux
+  when: ansible_os_family == "RedHat"
   tags: patroni, point_in_time_recovery, selinux
 
 - block: # when postgresql exists

@@ -275,6 +275,7 @@
       tags: wal-g, wal_g, selinux
   vars:
     selinux_relabel_paths: ["{{ (wal_g_path | default('/usr/local/bin/wal-g')) | split(' ') | first }}"]
+  when: ansible_os_family == "RedHat"
   tags: wal-g, wal_g, selinux
 
 - name: Add WAL-G cron jobs

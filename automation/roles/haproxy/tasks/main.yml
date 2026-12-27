@@ -91,6 +91,7 @@
       tags: haproxy, load_balancing, selinux
   vars:
     selinux_relabel_paths: ["/etc/haproxy"]
+  when: ansible_os_family == "RedHat"
   tags: haproxy, load_balancing, selinux
 
 - name: Generate conf file "/etc/haproxy/haproxy.cfg"

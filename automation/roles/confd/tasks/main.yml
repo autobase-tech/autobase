@@ -45,6 +45,7 @@
       tags: confd_dir, confd_conf, confd, selinux
   vars:
     selinux_relabel_paths: ["/usr/local/bin/confd", "/etc/confd"]
+  when: ansible_os_family == "RedHat"
   tags: confd_dir, confd_conf, confd, selinux
 
 # TLS (etcd)

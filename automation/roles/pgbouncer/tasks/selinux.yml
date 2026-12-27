@@ -12,4 +12,5 @@
     selinux_relabel_paths: >-
       {{ ['/usr/bin/pgbouncer', '/usr/sbin/pgbouncer', pgbouncer_conf_dir, pgbouncer_log_dir]
          + ([pgbouncer_tls_dir] if tls_cert_generate | default(false) | bool else []) }}
+  when: ansible_os_family == "RedHat"
   tags: pgbouncer_conf, pgbouncer, selinux

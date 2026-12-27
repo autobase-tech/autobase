@@ -244,6 +244,7 @@
             name: vitabaks.autobase.selinux
           vars:
             selinux_configure_existing: true
+          when: ansible_os_family == "RedHat"
       when:
         - target_shard | default('all') == 'all'
         - selinux_confine_services | bool or selinux_state | length > 0

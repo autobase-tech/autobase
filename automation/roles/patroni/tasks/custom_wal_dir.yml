@@ -34,6 +34,7 @@
       vars:
         selinux_postgresql_paths:
           - { path: "{{ postgresql_wal_dir }}", setype: postgresql_db_t }
+      when: ansible_os_family == "RedHat"
 
     - name: Make sure rsync is installed (for synchronize wal dir)
       ansible.builtin.package:

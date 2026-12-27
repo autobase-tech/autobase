@@ -68,6 +68,7 @@
          + ([pgdog_tls_dir] if tls_cert_generate | default(false) | bool else [])
          + ([pgdog_general_parameters.two_phase_commit_wal_dir]
             if pgdog_general_parameters.two_phase_commit_wal_dir | default('', true) | length > 0 else []) }}
+  when: ansible_os_family == "RedHat"
   tags: pgdog_conf, pgdog, selinux
 
 - name: Configure PgDog service discovery in Consul

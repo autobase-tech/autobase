@@ -51,6 +51,7 @@
     selinux_postgresql_data_dir: "{{ pg_new_datadir }}"
     selinux_postgresql_wal_dir: "{{ pg_new_wal_dir | default('') }}"
     selinux_postgresql_bin_dir: "{{ pg_new_bindir }}"
+  when: ansible_os_family == "RedHat"
 
 - name: Get the current install user
   ansible.builtin.command: >

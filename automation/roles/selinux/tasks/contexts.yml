@@ -47,5 +47,7 @@
          + selinux_tls_dirs
          + (['/usr/bin/pgbackrest', '/tmp/pgbackrest'] + (selinux_pgbackrest_paths | map(attribute='value') | list)
             if pgbackrest_install | default(false) | bool else []) }}
-  when: selinux_postgresql_host | bool
+  when:
+    - ansible_os_family == "RedHat"
+    - selinux_postgresql_host | bool
   tags: selinux, selinux_contexts

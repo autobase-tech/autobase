@@ -305,6 +305,7 @@
     tasks_from: relabel
   vars:
     selinux_relabel_paths: "{{ selinux_consul_paths }}"
+  when: ansible_os_family == "RedHat"
   tags: selinux
 
 - block:

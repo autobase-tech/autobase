@@ -44,4 +44,5 @@
       tags: pgdog_install, pgdog, selinux
   vars:
     selinux_relabel_paths: ["/usr/local/bin/pgdog"]
+  when: ansible_os_family == "RedHat"
   tags: pgdog_install, pgdog, selinux

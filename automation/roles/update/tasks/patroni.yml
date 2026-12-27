@@ -23,7 +23,10 @@
     tasks_from: relabel
   vars:
     selinux_relabel_paths: ["/usr/local/bin/patroni", "/usr/bin/patroni"]
-  when: installation_method == "packages" and patroni_installation_method == "pip"
+  when:
+    - ansible_os_family == "RedHat"
+    - installation_method == "packages"
+    - patroni_installation_method == "pip"
 
 # patroni_installation_method: "rpm/deb"
 - block:

@@ -172,6 +172,7 @@
       tags: etcd, etcd_start, selinux
   vars:
     selinux_relabel_paths: "{{ selinux_etcd_paths }}"
+  when: ansible_os_family == "RedHat"
   tags: etcd, etcd_start, selinux
 
 - name: Start etcd service and check cluster health
