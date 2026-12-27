@@ -3,11 +3,8 @@
 ## Description
 
 This role configures SELinux on RHEL-based hosts where SELinux is already enabled.
-It skips hosts with SELinux disabled and never reboots a host.
 
-By default, the role leaves the host mode unchanged and labels PostgreSQL data and WAL directories
-(`postgresql_db_t`) and log directories (`postgresql_log_t`). It labels shared parent directories
-without recursing into neighbouring directories.
+By default, the role leaves the host mode unchanged and labels PostgreSQL data and WAL directories (`postgresql_db_t`) and log directories (`postgresql_log_t`). It labels shared parent directories without recursing into neighbouring directories.
 
 ## Role Variables
 
@@ -78,8 +75,8 @@ Verify the host mode with `getenforce`, process domains with `ps -eZ` and except
 - Service confinement does not support pg_probackup or Consul DNS forwarding via dnsmasq or systemd-resolved.
 - The pgBackRest policy allows SSH connections to a dedicated repository host. This setup is untested.
 
-The [SELinux KVM workflow](../../../.github/workflows/selinux_kvm.yml) checks service domains, file labels
-and access denials on Rocky Linux. Select `all` in a manual run to test every supported scenario.
+The [SELinux KVM workflow](../../../.github/workflows/selinux_kvm.yml) checks service domains, file labels and access denials on Rocky Linux.
+Select `all` in a manual run to test every supported scenario.
 
 ## Disabling confinement
 
