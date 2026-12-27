@@ -82,7 +82,8 @@ Select `all` in a manual run to test every supported scenario.
 
 Setting `selinux_confine_services: false` does not unload installed modules or undo file and port labels.
 Previously confined services can remain confined. With this setting, the HAProxy and keepalived roles
-set their own domains to permissive when those roles run.
+set their own domains to permissive when those roles run. To stop enforcing the policy for another
+service, make its domain permissive, for example `semanage permissive -a pgbouncer_t`.
 
 ## Tags
 
