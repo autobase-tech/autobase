@@ -21,7 +21,7 @@ fail() {
 
 # process:domain and path:type expected on every node
 PROCESSES="patroni:patroni_t postgres:postgresql_t"
-PATHS="/pgdata/18/main:postgresql_db_t /pgwal/18/pg_wal:postgresql_db_t"
+PATHS="/pgdata:postgresql_db_t /pgdata/18/main:postgresql_db_t /pgwal/18/pg_wal:postgresql_db_t"
 POOLER=PgBouncer
 POOLER_PORT=6432
 if [ "$VARIANT" != pgdog ]; then
@@ -51,7 +51,7 @@ case "$VARIANT" in
     PATHS="$PATHS /usr/local/bin/pgdog:pgdog_exec_t /pool:etc_t /pool/pgdog:pgdog_etc_t
       /pool/pgdog/pgdog.toml:pgdog_etc_t /pool/pgdog/users.toml:pgdog_etc_t
       /pool/tls:cert_t /pool/tls/server.key:cert_t
-      /pool/tls/server.crt:cert_t /pool/tls/ca.crt:cert_t /pool/pgdog-wal:pgdog_var_lib_t
+      /pool/tls/server.crt:cert_t /pool/tls/ca.crt:cert_t /pgdata/pgdog/wal:pgdog_var_lib_t
       /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
       /var/log/pgbackrest:pgbackrest_log_t /var/lib/pgbackrest:pgbackrest_var_lib_t
       /var/spool/pgbackrest:pgbackrest_spool_t /usr/bin/pgbackrest:pgbackrest_exec_t"

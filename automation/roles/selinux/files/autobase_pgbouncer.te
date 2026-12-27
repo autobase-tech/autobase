@@ -73,3 +73,9 @@ allow pgbouncer_t pgbouncer_port_t:tcp_socket name_bind;
 files_search_pids(pgbouncer_t)
 stream_connect_pattern(pgbouncer_t, postgresql_var_run_t, postgresql_var_run_t, postgresql_t)
 corenet_tcp_connect_postgresql_port(pgbouncer_t)
+
+# The directory may be on the PostgreSQL disk (for example /pgdata/tls), below a postgresql_db_t
+# directory: allow passing through it, not reading the data.
+optional_policy(`
+	postgresql_search_db(pgbouncer_t)
+')

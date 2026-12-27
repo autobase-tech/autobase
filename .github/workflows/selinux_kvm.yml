@@ -187,10 +187,6 @@ jobs:
         id: deploy
         continue-on-error: true
         working-directory: automation
-        env:
-          # The consul role's HTTP API check uses an ipaddr result as a condition, which
-          # ansible-core 2.19 rejects; that check only runs with TLS off (consul variant).
-          ANSIBLE_ALLOW_BROKEN_CONDITIONALS: ${{ matrix.config.variant == 'consul' }}
         run: |
           . ../.venv/bin/activate
           ansible-playbook -i "$INVENTORY" playbooks/deploy_pgcluster.yml -e @molecule/selinux_kvm/vars.yml \

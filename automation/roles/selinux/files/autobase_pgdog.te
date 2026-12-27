@@ -62,3 +62,9 @@ logging_send_syslog_msg(pgdog_t)
 corenet_tcp_bind_generic_node(pgdog_t)
 allow pgdog_t pgdog_port_t:tcp_socket name_bind;
 corenet_tcp_connect_postgresql_port(pgdog_t)
+
+# The directory may be on the PostgreSQL disk (for example /pgdata/pgdog), below a postgresql_db_t
+# directory: allow passing through it, not reading the data.
+optional_policy(`
+	postgresql_search_db(pgdog_t)
+')

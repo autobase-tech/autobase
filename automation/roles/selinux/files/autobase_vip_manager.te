@@ -52,3 +52,9 @@ logging_send_syslog_msg(vip_manager_t)
 
 # The DCS (etcd or Consul) or the Patroni REST API
 corenet_tcp_connect_all_ports(vip_manager_t)
+
+# The directory may be on the PostgreSQL disk (for example /pgdata/tls), below a postgresql_db_t
+# directory: allow passing through it, not reading the data.
+optional_policy(`
+	postgresql_search_db(vip_manager_t)
+')

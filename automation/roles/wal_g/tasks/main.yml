@@ -271,6 +271,8 @@
   ansible.builtin.include_role:
     name: vitabaks.autobase.selinux
     tasks_from: relabel
+    apply:
+      tags: wal-g, wal_g, selinux
   vars:
     selinux_relabel_paths: ["{{ (wal_g_path | default('/usr/local/bin/wal-g')) | split(' ') | first }}"]
   tags: wal-g, wal_g, selinux

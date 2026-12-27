@@ -106,16 +106,6 @@
         state: present
       when: "'autobase_patroni' in selinux_policy_modules"
 
-    # PGDG installs the server under /usr/pgsql-<version>/bin, which the base policy does not
-    # label as postgresql_exec_t, so Patroni would start PostgreSQL in its own domain.
-    - name: SELinux | add file context rules for the PostgreSQL server executables
-      community.general.sefcontext:
-        target: "{{ postgresql_bin_dir }}/(postgres|initdb|pg_ctl)"
-        ftype: f
-        setype: postgresql_exec_t
-        state: present
-      when: "'autobase_patroni' in selinux_policy_modules"
-
     - name: SELinux | add file context rules for the Patroni log directory
       community.general.sefcontext:
         target: "{{ patroni_log_dir }}(/.*)?"

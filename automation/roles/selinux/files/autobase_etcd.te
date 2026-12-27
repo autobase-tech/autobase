@@ -66,3 +66,9 @@ init_read_state(etcd_t)
 
 corenet_tcp_bind_generic_node(etcd_t)
 allow etcd_t etcd_port_t:tcp_socket { name_bind name_connect };
+
+# The directory may be on the PostgreSQL disk (for example /pgdata/etcd), below a postgresql_db_t
+# directory: allow passing through it, not reading the data.
+optional_policy(`
+	postgresql_search_db(etcd_t)
+')

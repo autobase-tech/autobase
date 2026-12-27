@@ -78,6 +78,15 @@ glibc 2.39 or newer.
   created before the modules were loaded would block WAL archiving. `/tmp/pgbackrest` gets the right label even
   if an unconfined `pgbackrest` command creates it.
 - `update_pgcluster.yml` relabels Patroni after a `pip` update, which replaces the labelled script.
+- `pg_upgrade.yml` and `pg_logical_upgrade.yml` label the binaries and directories of the new PostgreSQL version
+  before the upgrade, while the old version is still running.
+- PgBouncer, PgDog, etcd, Consul and vip-manager may pass through `postgresql_db_t` directories, so their files can
+  be on the PostgreSQL disk, for example in `/pgdata/pgdog/wal`. They cannot read the PostgreSQL data.
+- Setting `selinux_confine_services` back to `false` does not unload the modules, so the services stay confined;
+  only `haproxy_t` and `keepalived_t` become permissive again when their roles run. To stop enforcing the policy
+  for a service, make its domain permissive, for example `semanage permissive -a pgbouncer_t`. `semodule -r` fails
+  while local rules (`semanage port -l -C`, `semanage fcontext -l -C`) or other modules use the types of the module,
+  so delete those first.
 - PgBouncer relabels both binary locations and its configuration, log and TLS directories during deployment and
   `config_pgcluster.yml`, including runs tagged `pgbouncer_conf`. On an existing cluster, restart PgBouncer
   one node at a time after enabling confinement; a reload does not change the running process's domain.

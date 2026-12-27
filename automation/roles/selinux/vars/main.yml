@@ -9,3 +9,10 @@ selinux_tls_dirs: >-
       + ([pgbouncer_tls_dir] if pgbouncer_install | default(false) | bool else [])
       + ([pgdog_tls_dir] if pgdog_install | default(false) | bool else [])) | unique
      if tls_cert_generate | default(false) | bool else [] }}
+
+# The upgrade role overrides them to label the new PostgreSQL version, also on the hosts of a
+# blue-green upgrade, which are in source_cluster and target_cluster instead of postgres_cluster.
+selinux_postgresql_host: "{{ inventory_hostname in groups['postgres_cluster'] | default([]) }}"
+selinux_postgresql_data_dir: "{{ postgresql_data_dir }}"
+selinux_postgresql_wal_dir: "{{ postgresql_wal_dir | default('') }}"
+selinux_postgresql_bin_dir: "{{ postgresql_bin_dir }}"

@@ -457,6 +457,8 @@
   ansible.builtin.include_role:
     name: vitabaks.autobase.selinux
     tasks_from: contexts
+    apply:
+      tags: patroni, point_in_time_recovery, selinux
   tags: patroni, point_in_time_recovery, selinux
 
 - block: # when postgresql NOT exists or PITR

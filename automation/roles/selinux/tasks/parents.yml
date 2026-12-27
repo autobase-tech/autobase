@@ -17,7 +17,7 @@
   changed_when: false
 
 - name: SELinux | check the expected contexts of the service parent directories
-  ansible.builtin.command: matchpathcon -n {{ item | quote }}
+  ansible.builtin.command: matchpathcon -m dir -n {{ item | quote }}
   loop: "{{ selinux_service_parents.stdout_lines }}"
   register: selinux_service_parent_contexts
   changed_when: false
@@ -34,7 +34,7 @@
   when: "':default_t:' in item.stdout"
 
 # Do not recurse through a shared parent: other services may have data there.
-# Missing parents will get their rule when the directory is created later.
+# Missing parents get their label when the service role calls this again after creating them.
 # Reapply existing rules too, so an interrupted relabel is retried on the next run.
 - name: SELinux | apply file contexts to the service parent directories
   ansible.builtin.shell: |

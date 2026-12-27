@@ -109,3 +109,9 @@ corenet_tcp_bind_generic_node(consul_t)
 corenet_udp_bind_generic_node(consul_t)
 allow consul_t consul_port_t:tcp_socket { name_bind name_connect };
 allow consul_t consul_port_t:udp_socket name_bind;
+
+# The directory may be on the PostgreSQL disk (for example /pgdata/consul), below a postgresql_db_t
+# directory: allow passing through it, not reading the data.
+optional_policy(`
+	postgresql_search_db(consul_t)
+')

@@ -42,6 +42,8 @@
   ansible.builtin.include_role:
     name: vitabaks.autobase.selinux
     tasks_from: relabel
+    apply:
+      tags: vip, vip_manager, selinux
   vars:
     selinux_relabel_paths: ["/usr/bin/vip-manager"]
   tags: vip, vip_manager, selinux

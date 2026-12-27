@@ -162,6 +162,8 @@
   ansible.builtin.include_role:
     name: vitabaks.autobase.selinux
     tasks_from: relabel
+    apply:
+      tags: etcd, etcd_start, selinux
   vars:
     selinux_relabel_paths: ["{{ etcd_bin_dir | default('/usr/local/bin') }}/etcd", "{{ etcd_data_dir }}"]
   tags: etcd, etcd_start, selinux

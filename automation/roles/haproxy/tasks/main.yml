@@ -87,6 +87,8 @@
   ansible.builtin.include_role:
     name: vitabaks.autobase.selinux
     tasks_from: relabel
+    apply:
+      tags: haproxy, load_balancing, selinux
   vars:
     selinux_relabel_paths: ["/etc/haproxy"]
   tags: haproxy, load_balancing, selinux

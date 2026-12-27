@@ -6,8 +6,11 @@
 #   - ansible.builtin.include_role:
 #       name: vitabaks.autobase.selinux
 #       tasks_from: relabel
+#       apply: # the tags of the include itself do not reach the tasks below
+#         tags: etcd, selinux
 #     vars:
 #       selinux_relabel_paths: ["/usr/local/bin/etcd", "/var/lib/etcd"]
+#     tags: etcd, selinux
 - block:
     - name: SELinux | label service parent directories
       ansible.builtin.import_tasks: parents.yml
