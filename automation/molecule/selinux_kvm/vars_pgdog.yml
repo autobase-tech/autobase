@@ -13,8 +13,7 @@ pgdog_listen_port: 16432
 pgdog_healthcheck_port: 18081
 pgdog_openmetrics_port: 19090
 tls_dir: "/pool/tls"
-# PgDog does not start if it cannot write its two-phase commit WAL. The directory must exist.
+# PgDog does not start if it cannot write its two-phase commit WAL.
 pgdog_general_parameters:
   two_phase_commit: true
   two_phase_commit_wal_dir: "/pool/pgdog-wal"
-pre_deploy_command: "install -d -m 1777 /pool/pgdog-wal"

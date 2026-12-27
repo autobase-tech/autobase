@@ -532,6 +532,7 @@ pgdog_openmetrics_namespace: "pgdog_" # prefix of the metric names (PgDog has no
 pgdog_general_parameters: {}
 #  two_phase_commit: true
 #  two_phase_commit_auto: true
+#  two_phase_commit_wal_dir: "/var/lib/pgdog/wal" # crash recovery; the directory is created automatically
 #  expanded_explain: true
 
 # [rewrite] options for sharded pools.

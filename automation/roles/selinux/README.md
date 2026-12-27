@@ -56,11 +56,11 @@ including custom locations, so that PostgreSQL, Patroni and the connection poole
 
 PgDog's executable is labelled `pgdog_exec_t`, its configuration directory (including a custom `pgdog_conf_dir`)
 is labelled `pgdog_etc_t`, and `two_phase_commit_wal_dir` from `pgdog_general_parameters` is labelled
-`pgdog_var_lib_t`. Create the WAL directory before you run the playbook, because a directory created later gets
-its label only on the next run. PgDog reads its configuration and certificates, writes the two-phase commit WAL,
-connects to PostgreSQL over TCP and logs to the journal; it has no access to PostgreSQL data files. The binary is relabelled during installation and version updates, and the configuration
-and TLS files are relabelled before the service starts or reloads. PgDog requires a RHEL 10 compatible host
-because its release binaries require glibc 2.39 or newer.
+`pgdog_var_lib_t`. PgDog reads its configuration and certificates, writes the two-phase commit WAL, connects to
+PostgreSQL over TCP and logs to the journal; it has no access to PostgreSQL data files. The binary is relabelled
+during installation and version updates, and the configuration, TLS and WAL files are relabelled before the
+service starts or reloads. PgDog requires a RHEL 10 compatible host because its release binaries require
+glibc 2.39 or newer.
 
 ## Notes
 
