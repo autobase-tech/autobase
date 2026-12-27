@@ -114,7 +114,15 @@
 - - pg_auto_reindexer_cron
 - cron
 - netdata
+- - netdata_patroni
+- - netdata_pgbackrest
 - - netdata_pgbouncer
+- - netdata_pgdog
+- - netdata_postgresql
+- prometheus_exporters
+- - prometheus_exporters_install
+- - prometheus_exporters_conf
+- - prometheus_exporters_db_user
 - ssh_public_keys
 - mount, zpool
 - resizefs

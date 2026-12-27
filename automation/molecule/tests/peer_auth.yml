@@ -1,0 +1,194 @@
+---
+- name: Test PostgreSQL administrative connections
+  hosts: localhost
+  gather_facts: false
+  vars:
+    bind_address: 192.0.2.1
+    postgresql_unix_socket_dir: /run/custom-postgresql
+  roles:
+    - vitabaks.autobase.common
+  tasks:
+    - name: Verify the default administrative socket and HBA rule
+      ansible.builtin.assert:
+        that:
+          - postgresql_login_host == '/run/custom-postgresql'
+          - postgresql_pg_hba[0].user == 'postgres'
+          - postgresql_pg_hba[0].method == 'peer'
+          - postgresql_pg_hba | selectattr('user', 'equalto', 'netdata') | map(attribute='method') | list == ['peer']
+
+    - name: Generate a password on deployment with an empty inventory value
+      vars:
+        credential_source: localhost
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: passwords
+
+    - name: Verify default password generation and passfile entries
+      ansible.builtin.assert:
+        that:
+          - patroni_superuser_password | length == 32
+          - postgresql_pgpass | length == 3
+          - netdata_pgbouncer_enabled
+          - netdata_pgbouncer_stats_password == patroni_superuser_password
+      no_log: true
+
+    - name: Use an explicit password without Unix sockets in Patroni
+      ansible.builtin.set_fact:
+        patroni_use_unix_socket: false
+        patroni_superuser_password: test-password
+
+    - name: Verify the administrative socket does not depend on Patroni and explicit credentials are used
+      ansible.builtin.assert:
+        that:
+          - postgresql_login_host == '/run/custom-postgresql'
+          - "'localhost:5432:*:postgres:test-password' in postgresql_pgpass"
+          - netdata_pgbouncer_enabled
+          - netdata_pgbouncer_stats_password == 'test-password'
+
+    - name: Leave the superuser password unmanaged
+      ansible.builtin.set_fact:
+        patroni_use_unix_socket: true
+        patroni_superuser_password: "none"
+        patroni_replication_password: ""
+        patroni_restapi_password: ""
+        postgresql_users: [{ name: app }]
+        postgresql_wal_dir: /pgwal
+
+    - name: Disable only PgBouncer monitoring without a password
+      ansible.builtin.assert:
+        that:
+          - not netdata_pgbouncer_enabled
+          - netdata_postgresql_collector | bool
+      vars:
+        netdata_pgbouncer_collector: true
+
+    - name: Allow separate credentials for PgBouncer monitoring
+      ansible.builtin.assert:
+        that: netdata_pgbouncer_enabled
+      vars:
+        netdata_pgbouncer_stats_user: stats
+        netdata_pgbouncer_stats_password: test-stats-password
+
+    - name: Verify remote rewind requires credentials
+      block:
+        - name: Check credential requirements with rewind enabled
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+
+        - name: Fail if rewind was accepted
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted remote rewind without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: ansible_failed_result.assertion == 'not patroni_postgresql_use_pg_rewind | bool'
+
+    - name: Verify an unmanaged password requires Unix sockets for Patroni
+      block:
+        - name: Check credential requirements for Patroni over TCP
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            patroni_use_unix_socket: false
+            patroni_postgresql_use_pg_rewind: false
+
+        - name: Fail if TCP was accepted for Patroni
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted Patroni connections over TCP without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'requires patroni_use_unix_socket=true' in ansible_failed_result.msg"
+
+    - name: Verify an unmanaged password requires Unix sockets for Autobase tasks
+      block:
+        - name: Check credential requirements for tasks over TCP
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            postgresql_login_host: 127.0.0.1
+            patroni_postgresql_use_pg_rewind: false
+
+        - name: Fail if TCP was accepted for tasks
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted local administration over TCP without credentials.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'requires patroni_use_unix_socket=true' in ansible_failed_result.msg"
+
+    - name: Verify a new cluster with a custom superuser name requires a password
+      block:
+        - name: Check the bootstrap requirements
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: patroni
+          vars:
+            patroni_restapi_verify_client: "none"
+            patroni_superuser_username: admin
+            patroni_bootstrap_host: localhost
+
+        - name: Fail if the custom superuser name was accepted
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted a custom superuser name without a password.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'requires a superuser password' in ansible_failed_result.msg"
+
+    - name: Allow a fresh replica of an existing primary with a custom superuser
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: patroni
+      vars:
+        patroni_restapi_verify_client: "none"
+        patroni_superuser_username: admin
+        patroni_bootstrap_host: existing-primary
+        postgresql_exists: false
+        postgresql_data_dir: "{{ playbook_dir }}/empty-replica"
+
+    - name: Reject a password rule shadowing local peer access
+      block:
+        - name: Check HBA ordering before reload
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.pre_checks
+            tasks_from: passwords
+          vars:
+            patroni_postgresql_use_pg_rewind: false
+            postgresql_pg_hba:
+              - { type: local, database: all, user: all, address: "", method: scram-sha-256 }
+              - { type: local, database: all, user: postgres, address: "", method: peer }
+
+        - name: Fail if the shadowed peer rule passed
+          ansible.builtin.fail:
+            msg: Unexpectedly accepted password authentication without a password.
+      rescue:
+        - name: Check the reason for rejection
+          ansible.builtin.assert:
+            that: "'first local rule' in ansible_failed_result.msg"
+
+    - name: Generate independent credentials with rewind disabled
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: passwords
+      vars:
+        patroni_postgresql_use_pg_rewind: false
+        credential_source: localhost
+
+    - name: Verify the unmanaged password is excluded from default passfiles
+      ansible.builtin.assert:
+        that:
+          - not patroni_manage_superuser_password
+          - postgresql_pgpass == []
+          - patroni_replication_password | length == 32
+          - patroni_restapi_password | length == 32
+      no_log: true
+
+    - name: Preserve explicit passfile entries
+      ansible.builtin.assert:
+        that: postgresql_pgpass == ['explicit']
+      vars:
+        postgresql_pgpass: ['explicit']

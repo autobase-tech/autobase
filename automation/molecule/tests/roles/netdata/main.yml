@@ -1,0 +1,38 @@
+---
+# 🚀 These tests check that Netdata collects PostgreSQL metrics with its own database user.
+# Errors of the Netdata installation are ignored during the deployment, so skip the nodes where it is not running.
+- name: Molecule.tests.roles.netdata.main | Test the PostgreSQL collector
+  when: netdata_install | bool and netdata_postgresql_collector | bool
+  block:
+    - name: Check whether Netdata is running
+      ansible.builtin.command: systemctl is-active netdata
+      register: netdata_service
+      changed_when: false
+      failed_when: false
+
+    - name: Check that the netdata OS user can connect to PostgreSQL
+      become: true
+      ansible.builtin.command: >-
+        runuser -u netdata -- {{ psql_bin }} -w -h {{ postgresql_unix_socket_dir }} -p {{ postgresql_port }} -U netdata -d postgres -tAXc
+        "SELECT pg_has_role('pg_monitor', 'MEMBER')"
+      args:
+        chdir: /
+      register: netdata_user_result
+      changed_when: false
+      failed_when: netdata_user_result.stdout != 't'
+      vars:
+        # 'postgresql_version' is redefined by the variable tests, use the version installed by converge.yml
+        psql_bin: "{{ '/usr/lib/postgresql/' ~ test_postgresql_version ~ '/bin/psql' if ansible_os_family == 'Debian'
+          else '/usr/pgsql-' ~ test_postgresql_version ~ '/bin/psql' }}"
+      when: netdata_service.stdout == 'active'
+
+    - name: Check that Netdata collects the PostgreSQL metrics
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ netdata_conf.web_default_port }}/api/v1/charts"
+        return_content: true
+      register: netdata_charts
+      until: netdata_charts.status == 200 and 'postgres_local.' in netdata_charts.content
+      retries: 12
+      delay: 5
+      no_log: true
+      when: netdata_service.stdout == 'active'

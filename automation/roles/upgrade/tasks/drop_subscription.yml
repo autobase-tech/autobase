@@ -49,11 +49,13 @@
   vars:
     subscriber_group: "{{ 'target_cluster' if not reverse_replication | default(false) | bool else 'source_cluster' }}"
     subscription_name: "{{ pg_subscription_name if not reverse_replication | default(false) | bool else pg_reverse_subscription_name }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
-  ignore_errors: true
+    # The cluster may be read-only after a switchover or rollback. Lift it for this cleanup session only.
+    PGOPTIONS: "-c default_transaction_read_only=off"
+  ignore_errors: "{{ not logical_pgdog_cutover | default(false) }}"
   when:
     - inventory_hostname in (groups.get(subscriber_group, []) | default([], true))
     - patroni_cluster_leader | default(false) | bool

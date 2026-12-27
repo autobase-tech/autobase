@@ -3,6 +3,11 @@ target: postgres # Defines the target for the update. Available values: 'postgre
 
 update_extensions: true # Attempt will be made to automatically update all PostgreSQL extensions in all databases.
 
+# Debian/Ubuntu: install these package versions instead of the latest ones (e.g. the versions tested on another cluster).
+# Format: 'package: version' (with the epoch, if any; '*' is allowed: '18.7-*'). Example: {"postgresql-18": "18.7-1.pgdg12+2"}
+update_package_pins: {}
+update_package_pins_keep: false # Keep the pins after the update (until the next update replaces or removes them).
+
 # if target=system
 reboot_host_after_update: true # Restart the server if it is required after the update.
 reboot_host_timeout: 1800 # Maximum seconds to wait for machine to reboot and respond to a test command.
@@ -12,3 +17,4 @@ transfer_etcd_leadership_before_reboot: true # Move etcd leadership off a coloca
 # pre-checks vars
 max_replication_lag_bytes: 10485760 # (10 MiB) Determines the size of the replication lag above which the update will not be performed.
 max_transaction_sec: 15 # (seconds) Determines the maximum transaction time, in the presence of which the update will not be performed.
+max_backup_wait_sec: 0 # (seconds) How long to wait for a running backup to finish (0 = do not wait); if it is still running, the update will not be performed.

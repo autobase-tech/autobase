@@ -5,11 +5,24 @@
 # The playbook first checks the health of the current cluster, verifies the version of PostgreSQL, and ensures the new PostgreSQL is not running.
 # If these checks pass, the playbook switches back to the old PostgreSQL paths and restarts the Patroni service.
 
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+
 - name: "vitabaks.autobase.pg_upgrade_rollback | Rollback the PostgreSQL upgrade"
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   gather_facts: true
   any_errors_fatal: true
   tasks:
+    - name: Validate upgrade versions
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: check_versions
+
+    - name: Validate PgDog maintenance scope
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: check_pgdog_scope
+
     - name: Gather package facts
       ansible.builtin.package_facts:
         manager: auto
@@ -20,22 +33,43 @@
         name: vitabaks.autobase.bind_address
       when: bind_address is not defined
 
-    - name: '[Prepare] Add host to group "primary" (in-memory inventory)'
-      ansible.builtin.add_host:
-        name: "{{ item }}"
-        groups: primary
-      # As Primary we specify the host in the 'master' group in the inventory file.
-      loop: "{{ groups['master'] }}"
-      changed_when: false
+    - name: Read the primary recorded during upgrade preparation
+      become: true
+      become_user: postgres
+      block:
+        - name: Check for the upgrade primary record
+          ansible.builtin.stat:
+            path: "{{ patroni_config_file }}.bkp.primary"
+          register: rollback_primary_file
 
-    - name: '[Prepare] Add hosts to group "secondary" (in-memory inventory)'
-      ansible.builtin.add_host:
-        name: "{{ item }}"
-        groups: secondary
-      # As Secondary we specify the hosts in the 'replica' group in the inventory file.
-      loop: "{{ groups['replica'] | default([]) }}"
+        - name: Read the upgrade primary record
+          ansible.builtin.slurp:
+            src: "{{ patroni_config_file }}.bkp.primary"
+          register: rollback_primary_record
+          when: rollback_primary_file.stat.exists
+
+    - name: Resolve the rollback primary
+      ansible.builtin.set_fact:
+        rollback_primary: >-
+          {{ rollback_primary_record.content | b64decode | trim
+             if rollback_primary_record.content is defined
+             else groups.get('master', []) | first | default('') }}
+
+    - name: Require a consistent rollback primary in every selected shard
+      ansible.builtin.assert:
+        that:
+          - not autobase_shards.explicit or rollback_primary_record.content is defined
+          - rollback_primary in patroni_shard_hosts
+          - patroni_shard_hosts | difference(ansible_play_hosts) | length == 0
+          - patroni_shard_hosts | map('extract', hostvars, 'rollback_primary') | unique | list == [rollback_primary]
+        fail_msg: >-
+          The selected shard '{{ patroni_scope }}' needs a consistent upgrade primary record
+          and all its members to roll back safely.
+
+    - name: Group the rollback primaries and replicas
+      ansible.builtin.group_by:
+        key: "{{ 'primary' if inventory_hostname == rollback_primary else 'secondary' }}"
       changed_when: false
-      when: "'replica' in groups and groups['replica'] | length > 0"
 
     - name: '[Prepare] Get current passwords'
       become: true
@@ -58,7 +92,7 @@
     - always
 
 - name: "Perform Rollback"
-  hosts: "primary:secondary"
+  hosts: "primary:secondary:&autobase_{{ target_shard | default('all') }}"
   gather_facts: false
   become: true
   become_user: postgres

@@ -1,0 +1,10 @@
+{% set listen_address = pgdog_general_parameters.openmetrics_host | default('0.0.0.0') -%}
+{% set address = {'0.0.0.0': '127.0.0.1', '::': '::1', '[::]': '::1'}.get(listen_address, listen_address) -%}
+{% set host = '[' ~ address ~ ']' if ':' in address and not address.startswith('[') else address -%}
+{% set prefix = pgdog_general_parameters.openmetrics_namespace | default(pgdog_openmetrics_namespace) -%}
+app: pgdog
+url: {{ ('http://' ~ host ~ ':' ~ pgdog_openmetrics_port ~ '/metrics') | to_json }}
+autodetection_retry: 30
+{% if prefix -%}
+expected_prefix: {{ prefix | to_json }}
+{% endif -%}

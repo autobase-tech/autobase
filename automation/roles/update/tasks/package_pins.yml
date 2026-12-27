@@ -1,0 +1,54 @@
+---
+# apt preferences of update_package_pins: written before the update (package_pins_state: present)
+# and removed after it (absent), unless update_package_pins_keep.
+# While the pins are in place, APT may not remove packages: a pinned package can break another
+# one whose fixed version is no longer available, and `apt-get install` would remove it
+# (such as an extension in shared_preload_libraries); the install fails instead.
+# A run without pins also removes the file left by a failed or a kept run.
+# package_pins_host: the host to write them on (default: this host).
+# package_pins_installed: the packages installed on it (default: ansible_facts.packages of this host).
+- name: Validate the package pins before writing them
+  ansible.builtin.import_tasks: validate_package_pins.yml
+  when: package_pins_state == 'present'
+
+- block:
+    - name: Forbid APT to remove packages while the versions are pinned
+      ansible.builtin.copy:
+        content: |
+          # update_package_pins of update_pgcluster (Autobase): no package removals while the
+          # versions are pinned. Removed with {{ package_pins_file }}.
+          APT::Get::Remove "false";
+        dest: "{{ package_pins_apt_conf }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - package_pins_state == 'present'
+        - update_package_pins | length > 0
+
+    - name: Pin the package versions (update_package_pins)
+      ansible.builtin.template:
+        src: package_pins.pref.j2
+        dest: "{{ package_pins_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - package_pins_state == 'present'
+        - update_package_pins | length > 0
+
+    - name: Remove the package pins
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ package_pins_file }}"
+        - "{{ package_pins_apt_conf }}"
+      when: package_pins_state == 'absent' or update_package_pins | length < 1
+  become: true
+  become_user: root
+  delegate_to: "{{ package_pins_host | default(inventory_hostname) }}"
+  vars:
+    package_pins_file: /etc/apt/preferences.d/autobase-update.pref
+    package_pins_apt_conf: /etc/apt/apt.conf.d/99autobase-update
+  when: ansible_os_family == "Debian"

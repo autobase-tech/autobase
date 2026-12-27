@@ -1,0 +1,8 @@
+---
+- name: Manage the pgBackRest collector job
+  ansible.builtin.import_tasks: prometheus.yml
+  vars:
+    netdata_prometheus_job_name: autobase_pgbackrest
+    netdata_prometheus_job_enabled: "{{ netdata_pgbackrest_collector | bool and pgbackrest_exporter_install | bool }}"
+    netdata_prometheus_job_template: pgbackrest.yml.j2
+  tags: netdata_pgbackrest

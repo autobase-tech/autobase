@@ -6,6 +6,7 @@ This role serves as a centralized place to define default variables shared acros
 
 - Store `defaults/main.yml` with shared variables used by multiple roles.
 - Ensure predictable behavior by centralizing defaults in one location.
+- Provide `tasks/shard_identity.yml`, which verifies `/etc/autobase-shard.json` against the inventory. The identity pins a host to its shard, which determines the Patroni scope, the PgDog routing and the backup namespaces. `shard_topology.yml` runs it for every playbook that imports it, and the `patroni` role records the identity of a new shard member. The role has no `tasks/main.yml`, so listing it in `roles:` or as a dependency only loads the defaults.
 
 ## Usage Notes
 

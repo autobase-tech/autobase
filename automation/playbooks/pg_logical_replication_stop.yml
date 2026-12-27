@@ -1,6 +1,11 @@
 ---
+- name: Resolve logical shard pairs
+  ansible.builtin.import_playbook: pg_logical_topology.yml
+  vars:
+    logical_skip_database_check: true
+
 - name: "vitabaks.autobase.pg_logical_replication_stop | Stop logical replication (clean up publications, subscriptions, and replication slots)"
-  hosts: 'source_cluster:target_cluster'
+  hosts: "source_cluster:target_cluster:&logical_selected"
   gather_facts: true
   become: true
   become_user: postgres
@@ -20,6 +25,12 @@
       ansible.builtin.import_role:
         name: vitabaks.autobase.common
 
+    - name: Resolve the running Patroni scope
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: logical_patroni_scope
+      when: logical_shards.explicit
+
     - name: "[Prepare] Get Patroni cluster leader Node"
       ansible.builtin.uri:
         url: >-
@@ -28,6 +39,8 @@
             | default('8008') }}/leader
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_leader_result
       changed_when: false
       failed_when: false
@@ -36,27 +49,14 @@
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
 
     # Stop, if no healthy Patroni leader node
-    - name: The Patroni cluster is unhealthy
-      ansible.builtin.fail:
-        msg: >-
-          No healthy leader node detected in {{ cluster_group }}.
-          Please ensure the cluster is up and nodes respond on REST API port ({{ patroni_restapi_port | default('8008') }}).
-      vars:
-        cluster_group: "{{ 'source_cluster' if inventory_hostname == (groups['source_cluster'] | first) else 'target_cluster' }}"
-        cluster_hosts: "{{ groups[cluster_group] }}"
-        healthy_leaders: >-
-          {{
-            cluster_hosts
-            | map('extract', hostvars)
-            | selectattr('patroni_leader_result.status', 'defined')
-            | selectattr('patroni_leader_result.status', 'equalto', 200)
-            | list
-            | length
-          }}
-      when:
-        - inventory_hostname == (groups['source_cluster'] | first) or
-          inventory_hostname == (groups['target_cluster'] | first)
-        - healthy_leaders == 0
+    - name: Require one healthy Patroni leader on each side of the shard pair
+      ansible.builtin.assert:
+        that: >-
+          patroni_shard_hosts | map('extract', hostvars)
+          | selectattr('patroni_leader_result.status', 'defined')
+          | selectattr('patroni_leader_result.status', 'equalto', 200) | list | length == 1
+        fail_msg: "Expected one healthy leader in the Patroni cluster containing {{ inventory_hostname }}."
+      when: inventory_hostname == patroni_shard_hosts[0]
 
     - name: "[Prepare] Set variable: patroni_cluster_leader: true"
       ansible.builtin.set_fact:
@@ -96,13 +96,19 @@
         subscription_state: absent
         reverse_replication: "{{ true if inventory_hostname in (groups['source_cluster']) else false }}"
 
-    - name: Delete the publication
+    # The target is built from a physical copy of the source, so it also holds the forward publication,
+    # and it publishes the reverse replication itself. Drop both publications on both sides.
+    - name: Delete the publications
       ansible.builtin.include_role:
         name: vitabaks.autobase.upgrade
         tasks_from: publication
       vars:
         publication_state: absent
-        reverse_replication: "{{ true if inventory_hostname in (groups['source_cluster']) else false }}"
+        reverse_replication: "{{ publication_reverse }}"
+      loop: [false, true]
+      loop_control:
+        loop_var: publication_reverse
+        label: "{{ 'reverse' if publication_reverse else 'forward' }}"
 
     - name: Delete the replication slot
       ansible.builtin.include_role:

@@ -67,9 +67,7 @@
   #        gpgcheck: "no"
   #      when: ansible_os_family == "RedHat"
   environment: "{{ proxy_env | default({}) }}"
-  when:
-    - enable_citus | default(false) | bool
-    - postgresql_version | int >= 11
+  when: enable_citus | default(false) | bool
   tags: add_repo, citus
 
 - name: Update apt cache

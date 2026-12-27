@@ -1,0 +1,144 @@
+---
+# OS users of the database servers besides the Ansible user (os_users): their password
+# (given in plain text, set as a hash), shell and groups, optionally their SSH keys and
+# sshd settings (Match User <name>).
+
+# The users that Autobase and PostgreSQL need are not managed here
+- name: Get the Ansible user
+  become: false
+  ansible.builtin.command: whoami
+  register: os_users_ansible_user
+  changed_when: false
+  when: os_users | default([]) | length > 0
+  tags: os_users
+
+- name: Check that os_users does not manage root, postgres or the Ansible user
+  ansible.builtin.assert:
+    that: os_users | map(attribute='name') | intersect(os_users_protected) | length == 0
+    fail_msg: >-
+      os_users must not manage {{ os_users | map(attribute='name') | intersect(os_users_protected) | join(', ') }}:
+      root, postgres and the Ansible user are managed by Autobase
+    quiet: true
+  vars:
+    os_users_protected: ["root", "postgres", "{{ os_users_ansible_user.stdout }}"]
+  when: os_users | default([]) | length > 0
+  tags: os_users
+
+# The loops below go over the users without their passwords, which then cannot reach
+# the output of the tasks, also with -v
+- name: Set the list of OS users without their passwords
+  ansible.builtin.set_fact:
+    os_users_list: "{{ os_users | default([]) | ansible.utils.remove_keys(target=['password']) }}"
+  tags: os_users
+
+# A password is set as its SHA-512 crypt hash, made on the server by OpenSSL, without passlib
+# on the Ansible controller; the password goes to openssl on stdin, not in its arguments. The
+# salt comes from the user and the host, so the hash of the same password stays the same
+# from run to run.
+- name: Hash the passwords of OS users
+  ansible.builtin.command:
+    cmd: "openssl passwd -6 -salt {{ ((item ~ '@' ~ inventory_hostname) | hash('sha256'))[:16] }} -stdin"
+    stdin: "{{ (os_users | selectattr('name', 'equalto', item) | first).password }}"
+  loop: "{{ os_users | default([]) | selectattr('password', 'defined') | rejectattr('password', 'equalto', '') | map(attribute='name') | list }}"
+  when: (os_users | selectattr('name', 'equalto', item) | first).state | default('present') == 'present'
+  register: os_users_password_hashes
+  changed_when: false
+  check_mode: false
+  no_log: true
+  tags: os_users
+
+- name: Create or modify OS users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    # Without a password a new user gets "*": no password, and not a locked account ("!"),
+    # which sshd refuses without PAM; the password of an existing user stays.
+    password: "{{ os_user_password_hash | default('*', true) }}"
+    update_password: "{{ item.update_password | default('always' if os_user_password_hash | length > 0 else 'on_create') }}"
+    shell: "{{ item.shell | default(omit) }}"
+    home: "{{ item.home | default(omit) }}"
+    groups: "{{ item.groups | default(omit) }}"
+    append: "{{ item.append | default(omit) }}"
+    comment: "{{ item.comment | default(omit) }}"
+    uid: "{{ item.uid | default(omit) }}"
+    create_home: true
+    state: present
+  vars:
+    os_user_password_hash: >-
+      {{ (os_users_password_hashes.results | default([]) | selectattr('item', 'equalto', item.name)
+      | map(attribute='stdout') | first) | default('') }}
+  loop: "{{ os_users_list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.state | default('present') == 'present'
+  register: os_users_result
+  tags: os_users
+
+- name: Create ~/.ssh of OS users
+  ansible.builtin.file:
+    path: "{{ item.home }}/.ssh"
+    state: directory
+    owner: "{{ item.item.name }}"
+    group: "{{ item.group }}"
+    mode: "0700"
+  loop: "{{ os_users_result.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.home is defined
+    - item.item.ssh_public_keys is defined
+  tags: os_users
+
+# Exactly the listed keys: a key removed from the list is removed from the file.
+# Without ssh_public_keys, authorized_keys of the user is left as it is.
+- name: Write ~/.ssh/authorized_keys of OS users
+  ansible.builtin.copy:
+    content: "{{ (item.item.ssh_public_keys | join('\n') ~ '\n') if item.item.ssh_public_keys | length > 0 else '' }}"
+    dest: "{{ item.home }}/.ssh/authorized_keys"
+    owner: "{{ item.item.name }}"
+    group: "{{ item.group }}"
+    mode: "0600"
+  loop: "{{ os_users_result.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.home is defined
+    - item.item.ssh_public_keys is defined
+  tags: os_users
+
+# A server without sshd needs no sshd settings: nobody logs in over SSH
+- name: Check that sshd_config exists
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config
+  register: os_users_sshd_config
+  when: os_users | default([]) | length > 0
+  tags: os_users
+
+# Match blocks go to the end of sshd_config: everything after "Match" belongs to it
+- name: Manage the sshd_config Match blocks of OS users
+  ansible.builtin.blockinfile:
+    path: /etc/ssh/sshd_config
+    marker: "# {mark} ANSIBLE MANAGED BLOCK os_users {{ item.name }}"
+    block: |
+      Match User {{ item.name }}
+      {{ item.sshd_match | default('') | trim | indent(2, first=true) }}
+    insertafter: EOF
+    state: "{{ 'present' if item.state | default('present') == 'present' and item.sshd_match | default('') | trim | length > 0 else 'absent' }}"
+    validate: "/usr/sbin/sshd -t -f %s"
+  loop: "{{ os_users_list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: os_users_sshd_config.stat.exists | default(false)
+  notify: "reload sshd"
+  tags: os_users
+
+- name: Remove OS users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    state: absent
+    remove: true
+    force: true # also while the user has SSH sessions open
+  loop: "{{ os_users_list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.state | default('present') == 'absent'
+  tags: os_users

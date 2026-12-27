@@ -1,0 +1,27 @@
+{%- set tls_config = prometheus_exporters_web_config.tls_server_config | default({}, true) -%}
+{%- set cert_file = tls_config.cert_file | default('') -%}
+{%- set protocol = 'https' if cert_file or tls_config.cert | default('') else 'http' -%}
+{%- set address = {'': '127.0.0.1', '0.0.0.0': '127.0.0.1', '::': '::1'}.get(prometheus_exporters_listen_addr, prometheus_exporters_listen_addr) -%}
+{%- set host = '[' ~ address ~ ']' if ':' in address else address -%}
+{%- set job = {
+  'app': 'pgbackrest',
+  'url': protocol ~ '://' ~ host ~ ':' ~ pgbackrest_exporter_port ~ '/metrics',
+  'expected_prefix': 'pgbackrest_',
+  'update_every': 60,
+  'autodetection_retry': 30,
+  'selector': {'allow': [
+    'pgbackrest_exporter_status',
+    'pgbackrest_stanza_status',
+    'pgbackrest_repo_status',
+    'pgbackrest_backup_since_last_completion_seconds',
+    'pgbackrest_backup_last_error_status',
+    'pgbackrest_backup_last_duration_seconds',
+    'pgbackrest_backup_last_size_bytes',
+    'pgbackrest_backup_repo_since_last_completion_seconds',
+    'pgbackrest_backup_repo_last_duration_seconds'
+  ]}
+} -%}
+{%- if cert_file == tls_dir ~ '/' ~ tls_cert -%}
+  {%- set _ = job.update({'tls_ca': tls_dir ~ '/' ~ tls_ca_cert}) -%}
+{%- endif -%}
+{{ job | combine(netdata_pgbackrest_collector_options | default({}, true)) | to_nice_yaml(indent=2, sort_keys=false) }}

@@ -1,0 +1,17 @@
+---
+- name: Check the Patroni client identity on the PostgreSQL node
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  become: true
+  become_user: postgres
+  loop:
+    - "{{ patroni_restapi_client_certfile }}"
+    - "{{ patroni_restapi_client_keyfile }}"
+  register: patroni_client_file
+  failed_when: not (patroni_client_file.stat.isreg | default(false) and patroni_client_file.stat.readable | default(false))
+  when: patroni_restapi_verify_client != 'none'
+  tags: always

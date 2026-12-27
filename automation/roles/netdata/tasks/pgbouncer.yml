@@ -18,10 +18,7 @@
       no_log: true
       notify: restart netdata
   ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}"
-  when:
-    - netdata_install | default(false) | bool
-    - pgbouncer_install | default(true) | bool
-    - netdata_pgbouncer_collector | default(true) | bool
+  when: netdata_pgbouncer_enabled
   tags: netdata_pgbouncer
 
 - name: Remove disabled Netdata PgBouncer collector configuration
@@ -32,5 +29,5 @@
   ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}"
   when:
     - netdata_install | default(false) | bool
-    - not (pgbouncer_install | default(true) | bool and netdata_pgbouncer_collector | default(true) | bool)
+    - not netdata_pgbouncer_enabled
   tags: netdata_pgbouncer

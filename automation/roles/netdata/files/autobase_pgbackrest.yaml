@@ -1,0 +1,84 @@
+---
+match: pgbackrest_*
+app: pgbackrest
+autogen:
+  selector:
+    deny: [pgbackrest_*]
+template:
+  family: pgBackRest
+  context_namespace: pgbackrest
+  groups:
+    - family: Status
+      metrics:
+        - pgbackrest_exporter_status
+        - pgbackrest_stanza_status
+        - pgbackrest_repo_status
+      charts:
+        - title: pgBackRest Exporter Status
+          context: exporter_health
+          units: state
+          instances:
+            by_labels: [stanza]
+          dimensions:
+            - selector: pgbackrest_exporter_status
+              name: data available
+        - title: pgBackRest Stanza Status Code
+          context: stanza_state
+          units: status code
+          instances:
+            by_labels: [stanza]
+          dimensions:
+            - selector: pgbackrest_stanza_status
+              name: status
+        - title: pgBackRest Repository Status Code
+          context: repository_state
+          units: status code
+          instances:
+            by_labels: [stanza, repo_key]
+          dimensions:
+            - selector: pgbackrest_repo_status
+              name: status
+    - family: Repository Backups
+      metrics:
+        - pgbackrest_backup_repo_since_last_completion_seconds
+        - pgbackrest_backup_repo_last_duration_seconds
+      chart_defaults:
+        instances:
+          by_labels: [stanza, repo_key]
+      charts:
+        - title: pgBackRest Backup Age by Repository
+          context: repository_backup_age
+          units: seconds
+          aggregation: max
+          dimensions:
+            - selector: pgbackrest_backup_repo_since_last_completion_seconds
+              name_from_label: backup_type
+        - title: pgBackRest Backup Duration by Repository
+          context: repository_backup_duration
+          units: seconds
+          aggregation: max
+          dimensions:
+            - selector: pgbackrest_backup_repo_last_duration_seconds
+              name_from_label: backup_type
+    - family: Latest Backups
+      metrics:
+        - pgbackrest_backup_last_size_bytes
+        - pgbackrest_backup_last_error_status
+      chart_defaults:
+        instances:
+          by_labels: [stanza]
+      charts:
+        - title: pgBackRest Backup Size
+          context: stanza_backup_size
+          units: bytes
+          aggregation: max
+          dimensions:
+            - selector: pgbackrest_backup_last_size_bytes
+              name_from_label: backup_type
+        - title: pgBackRest Backup Checksum Errors
+          context: stanza_backup_checksum_errors
+          units: state
+          aggregation: max
+          dimensions:
+            - selector: pgbackrest_backup_last_error_status
+              name_from_label: backup_type

@@ -17,8 +17,8 @@
       when: inventory_hostname in groups['source_primary']
 
   vars:
-    target_primary_host: "{{ (groups.get('primary', []) | first) | default('', true) }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
+    target_primary_host: "{{ logical_target_primary }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

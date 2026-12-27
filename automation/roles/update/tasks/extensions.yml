@@ -5,6 +5,8 @@
       {{ patroni_restapi_port }}/leader"
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_leader_result
   changed_when: false
   failed_when: false
@@ -14,7 +16,8 @@
 
 - name: Get a list of databases
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select datname from pg_catalog.pg_database where datname <> 'template0'"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"

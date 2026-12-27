@@ -1,0 +1,22 @@
+---
+- name: Save the PgDog cutover checkpoint
+  ansible.builtin.copy:
+    content: >-
+      {{ {'operation': pgdog_cutover_operation, 'phase': pgdog_cutover_next_phase,
+          'configs': pgdog_cutover_configs} | to_json }}
+    dest: "{{ pgdog_cutover_state_file }}"
+    mode: "0600"
+    force: "{{ pgdog_cutover_next_phase != 'publishing' }}"
+  delegate_to: "{{ pgdog_cutover_coordinator }}"
+  register: pgdog_cutover_checkpoint_write
+  run_once: true # noqa run-once
+  no_log: true
+  diff: false
+
+- name: Stop if another run already recorded route publication
+  ansible.builtin.assert:
+    that: pgdog_cutover_checkpoint_write is changed
+    fail_msg: Another PgDog cutover is in progress. Wait for it to finish before starting a new one.
+    quiet: true
+  run_once: true # noqa run-once
+  when: pgdog_cutover_next_phase == 'publishing' and not ansible_check_mode

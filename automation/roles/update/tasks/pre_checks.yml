@@ -1,4 +1,46 @@
 ---
+- name: Validate the package pins
+  ansible.builtin.import_tasks: validate_package_pins.yml
+
+# Runs before the checks of the cluster: after a long wait for the backup, they see the current state.
+- name: "[Pre-Check] Make sure that no backup is running (wait up to {{ max_backup_wait_sec | default(0) | int }} seconds)"
+  ansible.builtin.command:
+    argv:
+      - pgrep
+      - --list-full
+      - --full
+      - >-
+        {{ [pgbackrest_install | default(false) | bool | ternary(pgbackrest_backup_pattern, ''),
+            wal_g_install | default(false) | bool | ternary(wal_g_backup_pattern, '')]
+           | select | join('|') }}
+  register: backup_process
+  changed_when: false
+  failed_when: backup_process.rc not in [0, 1] # 0: found, 1: not found
+  check_mode: false
+  until: backup_process.rc != 0
+  retries: "{{ ((max_backup_wait_sec | default(0) | int) / 30) | round(0, 'ceil') | int }}"
+  delay: 30
+  vars:
+    pgbackrest_backup_pattern: '^([^ ]*/)?pgbackrest( .*)? backup(:[a-z]+)?( |$)'
+    wal_g_backup_pattern: '^([^ ]*/)?wal-g( .*)? backup-push( |$)'
+  when: pgbackrest_install | default(false) | bool or wal_g_install | default(false) | bool
+
+# Stop, if the backup is still running
+- block:
+    - name: "Print running backup processes"
+      ansible.builtin.debug:
+        msg: "{{ backup_process.stdout_lines }}"
+
+    - name: "Pre-Check error. Please try again later"
+      ansible.builtin.fail:
+        msg: >-
+          A backup is running on {{ inventory_hostname }}
+          (waited {{ max_backup_wait_sec | default(0) | int }} seconds), please try again later.
+  when:
+    - backup_process.rc is defined
+    - backup_process.rc == 0
+    - not ansible_check_mode
+
 - name: "[Pre-Check] Make sure that all etcd endpoints are healthy"
   become: true
   become_user: root
@@ -27,7 +69,8 @@
 
 - name: "[Pre-Check] (ALL) Test PostgreSQL DB Access"
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc 'select 1'
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc 'select 1'
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   changed_when: false
@@ -35,7 +78,8 @@
 
 - name: "[Pre-Check] Make sure that physical replication is active"
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select count(*) from pg_stat_replication
     where application_name != 'pg_basebackup'"
   environment:
@@ -45,7 +89,7 @@
   check_mode: false
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
 
 # Stop, if there are no active replicas
 - name: "Pre-Check error. Print physical replication state"
@@ -53,13 +97,14 @@
     msg: "There are no active replica servers (pg_stat_replication returned 0 entries)."
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
     - pg_replication_state.stdout | int == 0
     - not ansible_check_mode
 
 - name: "[Pre-Check] Make sure there is no high replication lag (more than {{ max_replication_lag_bytes | default(0) | int | human_readable }})"
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select pg_wal_lsn_diff(pg_current_wal_lsn(),replay_lsn) pg_lag_bytes
     from pg_stat_replication
     order by pg_lag_bytes desc limit 1"
@@ -74,7 +119,7 @@
   delay: 5
   when:
     - inventory_hostname in groups['primary']
-    - groups['postgres_cluster'] | length > 1
+    - patroni_shard_hosts | length > 1
 
 # Stop, if replication lag is high
 - block:
@@ -93,7 +138,8 @@
 
 - name: "[Pre-Check] Make sure there are no long-running transactions (more than {{ max_transaction_sec | default('') }} seconds)"
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select pid, usename, client_addr, clock_timestamp() - xact_start as xact_age,
       state, wait_event_type ||':'|| wait_event as wait_events,
       left(regexp_replace(query, E'[ \\t\\n\\r]+', ' ', 'g'),100) as query

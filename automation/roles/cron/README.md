@@ -31,7 +31,7 @@ Each item supports the following keys (defaults reflect the role logic):
 ```yaml
 cron_jobs:
   - name: "pg_auto_reindexer"
-    user: "root"
+    user: "postgres"
     file: /etc/cron.d/pg_auto_reindexer
     minute: "1"
     hour: "0"

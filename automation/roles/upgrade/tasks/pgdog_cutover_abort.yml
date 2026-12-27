@@ -1,0 +1,34 @@
+---
+# Undo a PgDog cutover that failed before pgdog_cutover_apply.yml recorded the 'publishing' checkpoint.
+# Until then every router still routes to the source cluster, so make the source primaries writable again
+# and resume client traffic. Once the checkpoint exists, the playbook must be run again to finish publishing
+# the routes (pgdog_cutover_prepare.yml resumes from the checkpoint), so nothing is undone here.
+- name: Check whether the PgDog route publication was recorded
+  ansible.builtin.set_fact:
+    pgdog_cutover_abort: >-
+      {{ pgdog_cutover_phase | default('new') == 'new' and
+         (pgdog_cutover_checkpoint_write is not defined or
+          pgdog_cutover_checkpoint_write is skipped or
+          pgdog_cutover_checkpoint_write is failed) }}
+
+- name: Undo the unpublished PgDog cutover
+  when: pgdog_cutover_abort | bool
+  block:
+    - name: Restore writes on the source cluster
+      ansible.builtin.include_role:
+        name: vitabaks.autobase.upgrade
+        tasks_from: read_only_mode_disable
+      when: inventory_hostname in groups['source_primary']
+  always:
+    # Resume the routers even if writes could not be restored: holding every client is worse.
+    - name: Resume client traffic on the source cluster
+      ansible.builtin.import_tasks: pgdog_cutover_resume.yml
+
+- name: Explain how to continue the PgDog cutover
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The PgDog cutover failed before the new routes were recorded. Writes on the source cluster and client
+      traffic were restored. Fix the cause and run the playbook again.' if pgdog_cutover_abort | bool else
+      'Nothing was undone because the route publication checkpoint exists. Client traffic is still held.
+      Fix the cause and run the playbook again: it resumes from the checkpoint.' }}
+  run_once: true # noqa run-once

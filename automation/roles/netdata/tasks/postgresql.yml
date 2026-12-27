@@ -1,0 +1,57 @@
+---
+# Netdata discovers PostgreSQL automatically and can connect to the Unix socket as the "netdata" user (peer authentication).
+# The user is created on the primary, but not on a standby cluster (read-only; the user comes from the source cluster).
+- name: Configure PostgreSQL access for Netdata
+  when:
+    - netdata_install | default(false) | bool
+    - netdata_postgresql_collector | bool
+    - not patroni_standby_cluster_enabled
+  ignore_errors: "{{ netdata_install_ignore_errors | default(true) }}"
+  vars:
+    netdata_postgresql_primary_host: >-
+      {{
+        patroni_shard_primaries[0]
+        | default(patroni_bootstrap_host if not postgresql_cluster_maintenance | default(false) | bool else '', true)
+      }}
+  block:
+    - name: Create the PostgreSQL user for Netdata
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_user:
+        name: netdata
+        role_attr_flags: "LOGIN"
+        login_host: "{{ postgresql_login_host }}"
+        login_port: "{{ postgresql_port }}"
+        login_user: "{{ patroni_superuser_username }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
+        login_db: "postgres"
+      register: netdata_postgresql_user_result
+      when: inventory_hostname == netdata_postgresql_primary_host
+
+    - name: Grant the pg_monitor role to the PostgreSQL user for Netdata
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_membership:
+        group: pg_monitor
+        target_role: netdata
+        login_host: "{{ postgresql_login_host }}"
+        login_port: "{{ postgresql_port }}"
+        login_user: "{{ patroni_superuser_username }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
+        login_db: "postgres"
+      register: netdata_postgresql_membership_result
+      when:
+        - inventory_hostname == netdata_postgresql_primary_host
+        - not ansible_check_mode # the user is not actually created in check mode
+
+    # The user is replicated to all nodes, and Netdata selects how to connect only at startup.
+    - name: Restart Netdata on all nodes when the PostgreSQL user has changed
+      ansible.builtin.debug:
+        msg: "Netdata will be restarted to connect to PostgreSQL as the netdata user."
+      changed_when: true
+      notify: restart netdata
+      when: >-
+        netdata_postgresql_primary_host in ansible_play_hosts and
+        (hostvars[netdata_postgresql_primary_host].netdata_postgresql_user_result | default({}) is changed or
+        hostvars[netdata_postgresql_primary_host].netdata_postgresql_membership_result | default({}) is changed)
+  tags: netdata_postgresql

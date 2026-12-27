@@ -32,7 +32,7 @@
         dcs_type: "{{ 'etcd' if ansible_distribution_major_version in ['10'] or ansible_distribution_release in ['trixie']
           else (['etcd', 'consul'] | random) }}" # TODO: Consul support for RHEL 10, Debian 13
         consul_node_role: server # if dcs_type: "consul"
-        postgresql_version: 17 # redefine the version to install for the upgrade test
+        postgresql_version: 18 # redefine the version to install for the upgrade test
         pgbouncer_processes: 4 # Test multiple pgbouncer processes (so_reuseport)
         # Use low memory settings to allow testing on machines with limited RAM (e.g. 8 GB).
         # 128MB shared_buffers and 512MB effective_cache_size are safe minimums for a
@@ -44,10 +44,17 @@
       delegate_to: localhost
       run_once: true # noqa run-once
 
+    - name: Set variables for PostgreSQL upgrade test
+      ansible.builtin.set_fact:
+        pg_old_version: 18
+        pg_new_version: 19
+
     # Extension Auto-Setup
     - name: Set variables for Extensions test
       ansible.builtin.set_fact:
-        enable_timescale: true
+        enable_timescale: >-
+          {{ pg_old_version | int in test_timescaledb_pg_versions
+             and pg_new_version | int in test_timescaledb_pg_versions }}
         enable_pg_repack: true
         enable_pg_cron: true
         enable_pgaudit: true
@@ -57,7 +64,9 @@
         enable_pg_wait_sampling: true
         enable_pg_stat_kcache: true
         enable_pg_partman: true
-        enable_pgvectorscale: "{{ true if ansible_os_family == 'Debian' else false }}" # pgvectorscale packages are available only for Debian-based disros.
+        enable_pgvectorscale: >-
+          {{ ansible_os_family == 'Debian' and pg_old_version | int in test_pgvectorscale_pg_versions
+             and pg_new_version | int in test_pgvectorscale_pg_versions }}
         # create extension
         postgresql_extensions:
           - { ext: "vector", db: "postgres" }
@@ -77,11 +86,6 @@
       ansible.builtin.set_fact:
         postgresql_data_dir: "/pgdata/{{ postgresql_version }}/main"
         postgresql_wal_dir: "/pgwal/{{ postgresql_version }}/pg_wal"
-
-    - name: Set variables for PostgreSQL upgrade test
-      ansible.builtin.set_fact:
-        pg_old_version: 17
-        pg_new_version: 18
 
     - name: Add repository GPG key
       ansible.builtin.command: "rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-{{ ansible_distribution_major_version }}"

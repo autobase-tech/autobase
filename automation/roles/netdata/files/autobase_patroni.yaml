@@ -1,0 +1,92 @@
+---
+match: patroni_*
+app: patroni
+autogen:
+  selector:
+    deny: [patroni_*]
+template:
+  family: Patroni
+  context_namespace: patroni
+  chart_defaults:
+    instances:
+      by_labels: [scope, name]
+  groups:
+    - family: Cluster status
+      metrics:
+        - patroni_primary
+        - patroni_replica
+        - patroni_standby_leader
+        - patroni_postgres_running
+        - patroni_cluster_unlocked
+        - patroni_failsafe_mode_is_active
+        - patroni_pending_restart
+        - patroni_is_paused
+      charts:
+        - title: Patroni Node Role
+          context: node_role
+          units: state
+          dimensions:
+            - selector: patroni_primary
+              name: primary
+            - selector: patroni_replica
+              name: replica
+            - selector: patroni_standby_leader
+              name: standby leader
+        - title: PostgreSQL Running
+          context: postgres_availability
+          units: state
+          dimensions:
+            - selector: patroni_postgres_running
+              name: running
+        - title: Patroni DCS Status
+          context: dcs_status
+          units: state
+          dimensions:
+            - selector: patroni_cluster_unlocked
+              name: leader lock missing
+            - selector: patroni_failsafe_mode_is_active
+              name: failsafe active
+        - title: Patroni Maintenance
+          context: maintenance
+          units: state
+          dimensions:
+            - selector: patroni_pending_restart
+              name: restart pending
+            - selector: patroni_is_paused
+              name: failover paused
+    - family: Replication
+      metrics:
+        - patroni_sync_standby
+        - patroni_quorum_standby
+        - patroni_postgres_streaming
+        - patroni_postgres_in_archive_recovery
+        - patroni_xlog_paused
+        - patroni_xlog_location
+        - patroni_xlog_received_location
+        - patroni_xlog_replayed_location
+      charts:
+        - title: Patroni Replication Status
+          context: replication_status
+          units: state
+          dimensions:
+            - selector: patroni_sync_standby
+              name: synchronous standby
+            - selector: patroni_quorum_standby
+              name: quorum standby
+            - selector: patroni_postgres_streaming
+              name: streaming
+            - selector: patroni_postgres_in_archive_recovery
+              name: archive recovery
+            - selector: patroni_xlog_paused
+              name: replay paused
+        - title: PostgreSQL WAL Positions
+          context: wal_positions
+          units: bytes
+          algorithm: absolute
+          dimensions:
+            - selector: patroni_xlog_location
+              name: primary
+            - selector: patroni_xlog_received_location
+              name: received
+            - selector: patroni_xlog_replayed_location
+              name: replayed

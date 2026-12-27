@@ -1,0 +1,7 @@
+---
+# sshd reads its configuration only at start: reload it if it runs. With socket
+# activation (ssh.socket) the service may not run yet, and then it reads the new
+# configuration when it starts.
+- name: reload sshd
+  ansible.builtin.command: "systemctl try-reload-or-restart {{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+  changed_when: true

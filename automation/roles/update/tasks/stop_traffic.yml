@@ -5,11 +5,12 @@
     regexp: "{{ item.regexp }}"
     replace: "{{ item.replace }}"
   loop:
-    - { regexp: "noloadbalance: false", replace: "noloadbalance: true" }
-    - { regexp: "nosync: false", replace: "nosync: true" }
-    - { regexp: "nofailover: false", replace: "nofailover: true" }
+    - { regexp: "noloadbalance: false", replace: "noloadbalance: true", tag: "noloadbalance" }
+    - { regexp: "nosync: false", replace: "nosync: true", tag: "nosync" }
+    - { regexp: "nofailover: false", replace: "nofailover: true", tag: "nofailover" }
   loop_control:
     label: "{{ item.replace }}"
+  when: item.tag != 'noloadbalance' or not pgdog_install | bool
 
 - name: Reload patroni service
   ansible.builtin.systemd:
@@ -24,18 +25,22 @@
       {{ patroni_restapi_port }}/replica"
     status_code: 503
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_replica_result
   until: patroni_replica_result.status == 503
   retries: 30
   delay: 2
   environment:
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
+  when: not pgdog_install | bool
 
 - name: Wait for active transactions to complete
   become: true
   become_user: postgres
   ansible.builtin.command: >-
-    {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+    {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+    -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
     "select count(*)
     from pg_stat_activity
     where pid <> pg_backend_pid()

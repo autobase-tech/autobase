@@ -13,7 +13,7 @@
       ansible.builtin.shell: |
         echo $$ > /tmp/pg_terminator.pid
         for i in {1..{{ vacuumdb_analyze_timeout // 10 }}}; do
-          {{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "
+          {{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "
           with blocker_pids(pid) as (
             select unnest(pg_blocking_pids(pid))
             from pg_stat_activity
@@ -39,14 +39,13 @@
       poll: 0
       register: pg_terminator_analyze
       ignore_errors: true # ignore errors if the task runs for over an 'vacuumdb_analyze_timeout'.
-      when: pg_new_version | string is version('9.6', '>=')
 
     # Monitor long-running transactions and terminate them (for more than 'vacuumdb_analyze_terminate_treshold')
     - name: "pg_terminator: Monitor and terminate the long-running transactions (more than {{ max_tx_sec | default('') }} sec) during collecting statistics"
       ansible.builtin.shell: |
         echo $$ >> /tmp/pg_terminator.pid
         for i in {1..{{ vacuumdb_analyze_timeout // 10 }}}; do
-          {{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "
+          {{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "
           select
             clock_timestamp(),
             pg_terminate_backend(pid),
@@ -68,7 +67,7 @@
       ignore_errors: true # ignore errors if the task runs for over an 'vacuumdb_analyze_timeout'.
       vars:
         max_tx_sec: "{{ vacuumdb_analyze_terminate_treshold }}"
-      when: pg_new_version | string is version('10', '>=') and vacuumdb_analyze_terminate_treshold | int > 0
+      when: vacuumdb_analyze_terminate_treshold | int > 0
 
     # ANALYZE
     - name: "Run vacuumdb to analyze the PostgreSQL databases"

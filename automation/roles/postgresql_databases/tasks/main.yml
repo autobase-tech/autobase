@@ -13,16 +13,16 @@
     conn_limit: "{{ item.conn_limit | default(omit) }}"
     template: "{{ item.template | default('template0') }}"
     tablespace: "{{ item.tablespace | default('') }}"
-    login_host: "127.0.0.1"
+    login_host: "{{ postgresql_login_host }}"
     login_port: "{{ postgresql_port }}"
     login_user: "{{ patroni_superuser_username }}"
-    login_password: "{{ patroni_superuser_password }}"
+    login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
     state: "{{ item.state | default('present') }}"
     force: "{{ 'true' if item.state | default('present') == 'absent' else 'false' }}"
   ignore_errors: "{{ postgresql_databases_ignore_errors | default(false) }}"
   loop: "{{ postgresql_databases | flatten(1) }}"
   when:
     - postgresql_databases | default('') | length > 0
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
     - not ansible_check_mode # Skip database creation in check mode
   tags: postgresql_databases

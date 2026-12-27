@@ -24,8 +24,13 @@
         - cloud_backup_provider | default(cloud_provider | default('')) | length > 0
         - pgbackrest_install | default(false) | bool or wal_g_install | default(false) | bool
 
+- name: Resolve shard topology
+  ansible.builtin.import_playbook: shard_topology.yml
+  vars:
+    shard_config_addresses: true
+
 - name: vitabaks.autobase.enable_backups | Prepare the existing PostgreSQL cluster
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -53,6 +58,8 @@
         status_code: [200, 503]
         validate_certs: false
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_restapi_probe
       changed_when: false
       failed_when: false
@@ -76,6 +83,8 @@
         status_code: 200
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: patroni_leader_result
       changed_when: false
       failed_when: false
@@ -86,12 +95,12 @@
     - name: Stop when the Patroni cluster is unhealthy
       ansible.builtin.fail:
         msg: >-
-          No healthy leader node detected in cluster '{{ patroni_cluster_name | default('postgres-cluster') }}'.
+          No healthy leader node detected in cluster '{{ patroni_scope }}'.
           Please ensure the cluster is up and a node responds on the Patroni REST API port
           ({{ patroni_restapi_port | default('8008') }}).
       when:
-        - inventory_hostname == groups['postgres_cluster'][0]
-        - (groups.get('postgres_cluster', [])
+        - inventory_hostname == patroni_shard_hosts[0]
+        - (patroni_shard_hosts
             | map('extract', hostvars)
             | selectattr('patroni_leader_result.status', 'defined')
             | selectattr('patroni_leader_result.status', 'equalto', 200)
@@ -103,7 +112,7 @@
         name: "{{ item }}"
         groups: primary
       when: hostvars[item]['patroni_leader_result']['status'] | default(0) == 200
-      loop: "{{ groups['postgres_cluster'] }}"
+      loop: "{{ autobase_shards.selected }}"
       changed_when: false
       check_mode: false
 
@@ -117,12 +126,20 @@
       when: patroni_restapi_password | default('') | length < 1
 
 - name: vitabaks.autobase.enable_backups | Install and configure pgBackRest
-  hosts: pgbackrest:postgres_cluster
+  hosts: "pgbackrest:postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
   any_errors_fatal: true
   environment: "{{ proxy_env | default({}) }}"
+  pre_tasks:
+    - name: Configure PostgreSQL archiving and the pgBackRest repository connection
+      ansible.builtin.import_role:
+        name: vitabaks.autobase.pre_checks
+        tasks_from: pgbackrest
+      when:
+        - "'postgres_cluster' in group_names"
+        - pgbackrest_install | bool
   roles:
     - role: vitabaks.autobase.pgbackrest
       when: pgbackrest_install | default(false) | bool
@@ -134,7 +151,7 @@
       when: pgbackrest_install | default(false) | bool
 
 - name: vitabaks.autobase.enable_backups | Install and configure WAL-G
-  hosts: postgres_cluster
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: true
@@ -145,7 +162,7 @@
       when: wal_g_install | default(false) | bool
 
 - name: vitabaks.autobase.enable_backups | Apply archive_command in Patroni DCS
-  hosts: primary
+  hosts: "primary:&autobase_{{ target_shard | default('all') }}"
   become: true
   become_method: sudo
   gather_facts: false
@@ -170,6 +187,31 @@
               archive_command: "{{ postgresql_archive_command }}"
         body_format: json
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
         validate_certs: "{{ patroni_restapi_effective_protocol == (patroni_restapi_protocol | default('https')) }}"
       environment:
         no_proxy: "{{ patroni_restapi_connect_addr | default(patroni_bind_address | default(bind_address, true), true) }}"
+
+- name: vitabaks.autobase.enable_backups | Configure pgBackRest monitoring
+  hosts: "postgres_cluster:&autobase_{{ target_shard | default('all') }}"
+  become: true
+  become_method: sudo
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Configure pgBackRest monitoring on the database nodes
+      when:
+        - pgbackrest_install | bool
+        - pgbackrest_exporter_install | bool
+      block:
+        - name: Configure the pgBackRest exporter
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.prometheus_exporters
+          vars:
+            prometheus_exporters_only: [pgbackrest_exporter]
+
+        - name: Configure the Netdata collector for pgBackRest
+          ansible.builtin.import_role:
+            name: vitabaks.autobase.netdata
+            tasks_from: pgbackrest

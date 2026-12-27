@@ -9,7 +9,7 @@
   changed_when: false
   ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
@@ -27,7 +27,7 @@
   changed_when: false
   ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when: inventory_hostname in groups['primary']
@@ -51,7 +51,7 @@
   ignore_errors: true # show the error and continue the playbook execution
   loop: "{{ pg_old_extensions.stdout_lines | reject('match', '^pg_repack$') | list }}"
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -79,7 +79,7 @@
         CREATE EXTENSION pg_stat_kcache"
       ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:
@@ -98,7 +98,7 @@
     CREATE EXTENSION pg_repack;"
   ignore_errors: true # show the error and continue the playbook execution
   vars:
-    psql_command: "{{ pg_new_bindir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
   when:

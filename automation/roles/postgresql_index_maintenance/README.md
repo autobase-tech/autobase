@@ -14,8 +14,6 @@ Installs [pg_auto_reindexer](https://github.com/vitabaks/pg_auto_reindexer) and 
 | `postgresql_index_maintenance.jobs` | `1` | Number of parallel workers (`--jobs`). |
 | `postgresql_index_maintenance.cron_jobs` | `[...]` | Cron job definitions used by the `cron` role. Default jobs set `state` to `present` when `postgresql_index_maintenance.enabled` is true, otherwise `absent`. |
 
-Note: For PostgreSQL 11 and below the role installs the `pg_repack` package.
-
 ## Dependencies
 
 This role depends on:

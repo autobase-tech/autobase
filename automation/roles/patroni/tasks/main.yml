@@ -22,7 +22,7 @@
     - name: Install setuptools
       ansible.builtin.pip:
         name: setuptools<66.0.0 # https://github.com/pypa/setuptools/issues/3772
-        state: latest
+        state: present # Reuse a compatible setuptools installed by the OS package manager.
         executable: pip3
         extra_args: "--trusted-host=pypi.python.org --trusted-host=pypi.org --trusted-host=files.pythonhosted.org"
         umask: "0022"
@@ -252,6 +252,20 @@
     - not point_in_time_recovery | default(false) | bool
   tags: patroni, patroni_conf
 
+# deploy_pgcluster and add_node record the identity of a new shard member right before the first irreversible
+# step, the Patroni bootstrap (initdb and WAL archiving). What the earlier roles write is configuration that
+# a retry rewrites, so a failed attempt leaves nothing that blocks a corrected inventory.
+- name: Record the shard identity before writing the Patroni configuration
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.common
+    tasks_from: shard_identity
+    apply:
+      tags: patroni, patroni_conf
+  when:
+    - shard_identity_record | default(false) | bool
+    - autobase_shards.explicit | default(false) | bool
+  tags: patroni, patroni_conf
+
 - name: Create patroni config file
   ansible.builtin.import_tasks: patroni.yml
   when: cluster_scaling is not defined or not cluster_scaling | bool
@@ -270,30 +284,36 @@
   tags: patroni, patroni_conf
 
 - block: # if cluster_scaling (add_node.yml)
-    - name: Fetch patroni.yml conf file from master
-      run_once: true
-      ansible.builtin.fetch:
+    - name: Read the Patroni configuration from the bootstrap member of this shard
+      ansible.builtin.slurp:
         src: /etc/patroni/patroni.yml
-        dest: "{{ files_dir | default(playbook_dir ~ '/files') }}/patroni.yml"
-        validate_checksum: true
-        flat: true
-      delegate_to: "{{ groups.master[0] }}"
+      delegate_to: "{{ patroni_bootstrap_host }}"
+      register: shard_patroni_config
+      no_log: true
 
-    - name: Copy patroni.yml conf file to replica
+    - name: Copy the shard's Patroni configuration to its new replica
       ansible.builtin.copy:
-        src: "{{ files_dir | default(playbook_dir ~ '/files') }}/patroni.yml"
+        content: "{{ shard_patroni_config.content | b64decode }}"
         dest: /etc/patroni/patroni.yml
         owner: postgres
         group: postgres
         mode: "0640"
+      no_log: true
 
-    - name: Remove patroni.yml conf files from localhost
-      become: false
-      run_once: true
-      ansible.builtin.file:
-        path: "{{ files_dir | default(playbook_dir ~ '/files') }}/patroni.yml"
-        state: absent
-      delegate_to: localhost
+    - name: Use the replica's client identity in the copied Patroni configuration
+      ansible.builtin.replace:
+        path: /etc/patroni/patroni.yml
+        # Only edit ctl. The REST server and DCS have their own certificate paths.
+        after: '(?m:^ctl:$)'
+        before: '(?m:^\S|\Z)'
+        regexp: '^  {{ item.key }}:.*$'
+        replace: '  {{ item.key }}: {{ item.value | to_json(ensure_ascii=false) }}'
+      loop:
+        - { key: cacert, value: "{{ patroni_restapi_cafile }}" }
+        - { key: certfile, value: "{{ patroni_restapi_client_certfile }}" }
+        - { key: keyfile, value: "{{ patroni_restapi_client_keyfile }}" }
+      when: patroni_restapi_verify_client != 'none'
+      no_log: true # The diff includes the full configuration.
 
     - name: Prepare patroni.yml conf file (replace "name","listen","connect_address")
       ansible.builtin.lineinfile:
@@ -459,6 +479,8 @@
       when: ansible_os_family == "Debian" and
         postgresql_packages|join(" ") is not search("postgrespro")
 
+    # Patroni uses this pg_hba.conf during bootstrap. Peer only works for the "postgres" superuser, other names need a password.
+    # For them leave out --auth-host, because initdb requires a password file when both methods use passwords.
     - name: Prepare PostgreSQL | generate default PostgreSQL config files
       become: true
       become_user: postgres
@@ -469,7 +491,10 @@
         -e {{ postgresql_encoding }}
         --locale {{ postgresql_locale }}
         --
-        --auth-local {{ postgresql_password_encryption_algorithm }}
+        --auth-local {{ 'peer' if patroni_superuser_username == 'postgres' else postgresql_password_encryption_algorithm }}
+        {% if patroni_superuser_username == 'postgres' %}
+        --auth-host {{ postgresql_password_encryption_algorithm }}
+        {% endif %}
       register: pg_createcluster_result
       failed_when: pg_createcluster_result.rc != 0
       when: (ansible_os_family == "Debian" and
@@ -531,7 +556,9 @@
         - name: Prepare PostgreSQL | check PostgreSQL is accepting connections
           become: true
           become_user: postgres
-          ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"
+          ansible.builtin.command: >-
+            {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
+            -h {{ postgresql_login_host }}
           register: pg_isready_result
           until: pg_isready_result.rc == 0
           retries: 30
@@ -550,10 +577,10 @@
           become: true
           become_user: postgres
           community.postgresql.postgresql_query:
-            login_host: "127.0.0.1"
+            login_host: "{{ postgresql_login_host }}"
             login_port: "{{ postgresql_port }}"
             login_user: "{{ patroni_superuser_username }}"
-            login_password: "{{ patroni_superuser_password }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             login_db: "postgres"
             query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
           register: pg_hba_validate_result
@@ -571,11 +598,14 @@
             encrypted: true
             role_attr_flags: "SUPERUSER"
             login_db: postgres
-            login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+            login_host: "{{ postgresql_login_host }}"
             login_port: "{{ postgresql_port }}"
+            login_user: "{{ patroni_superuser_username }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             state: present
           become: true
           become_user: postgres
+          when: patroni_manage_superuser_password
 
         - name: Prepare PostgreSQL | ensure user "{{ patroni_replication_username | default('') }}" exists and password matches the specified
           community.postgresql.postgresql_user:
@@ -584,14 +614,16 @@
             encrypted: true
             role_attr_flags: "LOGIN,REPLICATION"
             login_db: postgres
-            login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+            login_host: "{{ postgresql_login_host }}"
             login_port: "{{ postgresql_port }}"
+            login_user: "{{ patroni_superuser_username }}"
+            login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
             state: present
           become: true
           become_user: postgres
       when:
-        - inventory_hostname == groups['master'][0]
-        - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+        - inventory_hostname == patroni_bootstrap_host
+        - not patroni_standby_cluster_enabled
 
     - name: Prepare PostgreSQL | check PostgreSQL is started
       become: true
@@ -607,7 +639,8 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc "CHECKPOINT"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
       register: checkpoint_result
@@ -659,7 +692,7 @@
       ansible.builtin.systemd:
         name: patroni
         state: stopped
-      when: inventory_hostname == groups['master'][0]
+      when: inventory_hostname == patroni_bootstrap_host
 
     - name: Check that PostgreSQL is stopped
       become: true
@@ -676,13 +709,13 @@
         {{ postgresql_bin_dir }}/pg_ctl stop -D {{ postgresql_data_dir }} -m fast -w -t {{ pg_ctl_timeout | default(3600) }}
       when: pg_ctl_status_result.rc is defined and (pg_ctl_status_result.rc != 3 and pg_ctl_status_result.rc != 4)
 
-    - name: Remove patroni cluster "{{ patroni_cluster_name | default('') }}" from DCS (if exist)
+    - name: Remove patroni cluster "{{ patroni_scope | default('') }}" from DCS (if exist)
       become: true
       become_user: postgres
       ansible.builtin.expect:
-        command: "patronictl -c /etc/patroni/patroni.yml remove {{ patroni_cluster_name }}"
+        command: "patronictl -c /etc/patroni/patroni.yml remove {{ patroni_scope }}"
         responses:
-          "Please confirm the cluster name to remove": "{{ patroni_cluster_name }}"
+          "Please confirm the cluster name to remove": "{{ patroni_scope }}"
           "You are about to remove all information in DCS": "Yes I am aware"
       register: patronictl_remove_result
       changed_when: patronictl_remove_result.rc == 0 and
@@ -690,7 +723,7 @@
       failed_when: patronictl_remove_result.rc != 0
       environment:
         PATH: "{{ ansible_env.PATH }}:/usr/bin:/usr/local/bin"
-      when: inventory_hostname == groups['master'][0]
+      when: inventory_hostname == patroni_bootstrap_host
 
     - block: # for pgbackrest only (for use --delta restore)
         - name: Run "{{ pgbackrest_patroni_cluster_bootstrap_command | default('') }}" on Master
@@ -698,7 +731,7 @@
           async: "{{ cluster_restore_timeout | default(86400) }}" # timeout 24 hours
           poll: 0
           register: pgbackrest_restore_master
-          when: inventory_hostname == groups['master'][0]
+          when: inventory_hostname == patroni_bootstrap_host
 
           # if patroni_create_replica_methods: "pgbackrest"
         - name: Run "{{ pgbackrest_patroni_replica_restore_command | default('') }}" on Replica
@@ -736,9 +769,7 @@
             {{ postgresql_bin_dir }}/pg_ctl start -D {{ postgresql_data_dir }} -w -t {{ pg_ctl_timeout | default(3600) }}
             -o '--config-file={{ postgresql_conf_dir }}/postgresql.conf'
             -o '-c hot_standby=off'
-            {% if postgresql_version | int >= 12 %}
             -o '-c restore_command="pgbackrest --stanza={{ pgbackrest_stanza }} archive-get %f %p"'
-            {% endif %}
             {% if disable_archive_command | bool %}
             -o '-c archive_command=/bin/true'
             {% endif %}
@@ -746,7 +777,7 @@
           async: "{{ pg_ctl_timeout | default(3600) }}" # run the command asynchronously
           poll: 0
           register: pg_ctl_start_result
-          when: inventory_hostname == groups['master'][0] or
+          when: inventory_hostname == patroni_bootstrap_host or
             ('replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica']
             and 'pgbackrest' in patroni_create_replica_methods
             and pgbackrest_patroni_replica_restore_command is search('(^|\s)--type(?:=|\s+)standby(\s|$)'))
@@ -758,14 +789,15 @@
           until: pg_ctl_start_job_result.finished
           retries: "{{ (pg_ctl_timeout | default(3600) | int) // 10 }}"
           delay: 10
-          when: inventory_hostname == groups['master'][0] or
+          when: inventory_hostname == patroni_bootstrap_host or
             ('replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica']
             and 'pgbackrest' in patroni_create_replica_methods
             and pgbackrest_patroni_replica_restore_command is search('(^|\s)--type(?:=|\s+)standby(\s|$)'))
 
         - name: Wait for PostgreSQL recovery to complete (WAL apply)
           ansible.builtin.command: >-
-            {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
+            {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+            -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres
             -tAXc "select pg_is_in_recovery()"
           environment:
             PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -775,7 +807,7 @@
           delay: 30
           changed_when: false
           failed_when: false
-          when: inventory_hostname == groups['master'][0]
+          when: inventory_hostname == patroni_bootstrap_host
 
         - name: Check that PostgreSQL is stopped
           ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_ctl status -D {{ postgresql_data_dir }}"
@@ -873,7 +905,8 @@
       become: true
       become_user: postgres
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -883,7 +916,9 @@
       delay: 30
       changed_when: false
       failed_when: false
-      when: patroni_cluster_bootstrap_method == "wal-g"
+      when:
+        - patroni_cluster_bootstrap_method == "wal-g"
+        - not patroni_standby_cluster_enabled
 
     - name: Wait for the standby cluster initialization to complete
       ansible.builtin.uri:
@@ -891,6 +926,8 @@
           {{ patroni_restapi_port }}/standby-leader"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: standby_leader_result
       until: standby_leader_result.status == 200
       retries: "{{ (cluster_restore_timeout | default(86400)) | int // 30 }}" # timeout 24 hours
@@ -898,13 +935,15 @@
       environment:
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
       when:
-        - (patroni_standby_cluster.host is defined and patroni_standby_cluster.host | length > 0)
+        - patroni_standby_cluster_enabled
         - not ansible_check_mode
 
     - name: Check PostgreSQL is started and accepting connections
       become: true
       become_user: postgres
-      ansible.builtin.command: "{{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}"
+      ansible.builtin.command: >-
+        {{ postgresql_bin_dir }}/pg_isready -p {{ postgresql_port }}
+        -h {{ postgresql_login_host }}
       register: pg_isready_result
       until: pg_isready_result.rc == 0
       retries: "{{ pg_isready_retries | default(1000) }}"
@@ -917,6 +956,8 @@
           {{ patroni_restapi_port }}/leader"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: result
       until: result.status == 200
       retries: "{{ 10 if not pgbackrest_patroni_cluster_clean_bootstrap | default(false) else (cluster_restore_timeout | default(86400)) | int // 30 }}"
@@ -924,9 +965,9 @@
       environment:
         no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
       when:
-        - (patroni_standby_cluster.host is not defined or patroni_standby_cluster.host | length < 1)
+        - not patroni_standby_cluster_enabled
         - not ansible_check_mode
-  when: inventory_hostname == groups['master'][0]
+  when: inventory_hostname == patroni_bootstrap_host
   tags: patroni, patroni_start_master, point_in_time_recovery
 
 - block: # pg_hba (using a templates/pg_hba.conf.j2)
@@ -938,7 +979,7 @@
         group: postgres
         mode: "0640"
       register: generate_pg_hba
-      when: inventory_hostname == groups['master'][0] or
+      when: inventory_hostname == patroni_bootstrap_host or
         (('replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica'] and postgresql_conf_dir != postgresql_data_dir)
         or postgresql_exists | default(false) | bool)
 
@@ -946,15 +987,15 @@
       become: true
       become_user: postgres
       community.postgresql.postgresql_query:
-        login_host: "127.0.0.1"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
         login_db: "postgres"
         query: "SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL"
       register: pg_hba_validate_result
       failed_when: pg_hba_validate_result.query_result | length > 0
-      when: inventory_hostname == groups['master'][0]
+      when: inventory_hostname == patroni_bootstrap_host
 
     - name: Prepare PostgreSQL | reload for apply the pg_hba.conf
       become: true
@@ -964,7 +1005,7 @@
       changed_when: pg_ctl_reload_result.rc == 0
       # PostgreSQL is already running on master; replicas may not be started yet.
       # Keep reload best-effort on replicas (also when re-running with --tags pg_hba).
-      failed_when: pg_ctl_reload_result.rc != 0 and inventory_hostname == groups['master'][0]
+      failed_when: pg_ctl_reload_result.rc != 0 and inventory_hostname == patroni_bootstrap_host
       when: generate_pg_hba is changed
   when: cluster_scaling is not defined or not cluster_scaling | bool
   tags: patroni, pg_hba, pg_hba_generate
@@ -972,7 +1013,8 @@
 - block: # PITR (custom bootstrap) - password reset for PostgreSQL users
     - name: Make sure the Master is not in recovery mode
       ansible.builtin.command: >-
-        {{ postgresql_bin_dir }}/psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
+        {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}
+        -p {{ postgresql_port }} -U {{ patroni_superuser_username }} -d postgres -tAXc
         "select pg_is_in_recovery()"
       environment:
         PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
@@ -981,7 +1023,7 @@
       retries: "{{ (cluster_restore_timeout | default(86400)) | int // 30 }}" # timeout 24 hours
       delay: 30
       changed_when: false
-      when: inventory_hostname == groups['master'][0]
+      when: inventory_hostname == patroni_bootstrap_host
 
     - name: Make sure the superuser and replication users are present, and password does not differ from the specified
       community.postgresql.postgresql_user:
@@ -989,10 +1031,10 @@
         password: "{{ item.password }}"
         role_attr_flags: "{{ item.flags }}"
         login_db: postgres
-        login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
       register: postgresql_user_result
       loop:
         - { name: "{{ patroni_superuser_username }}", password: "{{ patroni_superuser_password }}", flags: "SUPERUSER" }
@@ -1001,68 +1043,72 @@
         label: "{{ item.name }}"
       no_log: true # Loop items contain passwords.
       when:
-        - inventory_hostname == groups['master'][0]
-        - (patroni_superuser_username and patroni_superuser_password) is defined
-        - (patroni_superuser_username and patroni_superuser_password) | length > 0
-        - (patroni_replication_username and patroni_replication_password) is defined
-        - (patroni_replication_username and patroni_replication_password) | length > 0
+        - inventory_hostname == patroni_bootstrap_host
+        - item.name | length > 0 and item.password | length > 0
+        - patroni_manage_superuser_password or item.name != patroni_superuser_username
 
     - name: Make sure the postgresql users are present, and password does not differ from the specified
       community.postgresql.postgresql_user:
         name: "{{ item.name }}"
-        password: "{{ item.password | default(omit) }}"
-        role_attr_flags: "{{ item.flags }}"
+        # Same defaults as the postgresql_users role: an empty password keeps the restored one
+        # (an empty string would run "ALTER USER ... WITH PASSWORD NULL"), and flags default to LOGIN.
+        password: "{{ item.password | default(omit, true) }}"
+        encrypted: true
+        role_attr_flags: "{{ item.flags | default('LOGIN') }}"
+        conn_limit: "{{ item.conn_limit | default(omit) }}"
         login_db: postgres
-        login_unix_socket: "{{ postgresql_unix_socket_dir }}"
+        login_host: "{{ postgresql_login_host }}"
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
-        login_password: "{{ patroni_superuser_password }}"
-      loop: "{{ postgresql_users }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
+      loop: "{{ postgresql_users | flatten(1) }}"
       loop_control:
         label: "{{ item.name }}"
       no_log: true # Loop items contain passwords.
       ignore_errors: true
       when:
-        - inventory_hostname == groups['master'][0]
+        - inventory_hostname == patroni_bootstrap_host
         - (postgresql_users is defined and postgresql_users | length > 0)
+        - patroni_manage_superuser_password or item.name != patroni_superuser_username
+        - item.state | default('present') == 'present' # do not recreate users that are meant to be removed
 
     - name: Update postgresql authentication in patroni.yml
       vitabaks.autobase.yedit:
         src: /etc/patroni/patroni.yml
-        edits:
+        edits: "{{ auth_edits + (password_edit if patroni_manage_superuser_password else []) }}"
+        state: present
+      vars:
+        auth_edits:
           - key: postgresql.authentication.replication.username
             value: "{{ patroni_replication_username }}"
           - key: postgresql.authentication.replication.password
             value: "{{ patroni_replication_password }}"
           - key: postgresql.authentication.superuser.username
             value: "{{ patroni_superuser_username }}"
+        password_edit:
           - key: postgresql.authentication.superuser.password
             value: "{{ patroni_superuser_password }}"
-        state: present
       no_log: true # Edits and the returned document contain passwords.
-      when: hostvars[groups['master'][0]]['postgresql_user_result'] is changed
+      when: hostvars[patroni_bootstrap_host]['postgresql_user_result'] is changed
   when:
     - patroni_cluster_bootstrap_method != "initdb"
     - (pgbackrest_install | bool or wal_g_install | bool)
     - (cluster_scaling is not defined or not cluster_scaling | bool)
-    - patroni_standby_cluster.host | default('') | length < 1 # do not perform on the standby cluster
+    - not patroni_standby_cluster_enabled
   become: true
   become_user: postgres
   tags: patroni, point_in_time_recovery
 
 - block: # if cluster_scaling (add_node.yml)
-    - name: Prepare PostgreSQL | fetch pg_hba.conf file from master
-      run_once: true
-      ansible.builtin.fetch:
+    - name: Read pg_hba.conf from the bootstrap member of this shard
+      ansible.builtin.slurp:
         src: "{{ postgresql_conf_dir }}/pg_hba.conf"
-        dest: "{{ files_dir | default(playbook_dir ~ '/files') }}/pg_hba.conf"
-        validate_checksum: true
-        flat: true
-      delegate_to: "{{ groups.master[0] }}"
+      delegate_to: "{{ patroni_bootstrap_host }}"
+      register: shard_pg_hba
 
     - name: Prepare PostgreSQL | copy pg_hba.conf file to replica
       ansible.builtin.copy:
-        src: "{{ files_dir | default(playbook_dir ~ '/files') }}/pg_hba.conf"
+        content: "{{ shard_pg_hba.content | b64decode }}"
         dest: "{{ postgresql_conf_dir }}/pg_hba.conf"
         owner: postgres
         group: postgres
@@ -1094,6 +1140,8 @@
           {{ patroni_restapi_port }}/health"
         status_code: 200
         ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+        client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+        client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
       register: replica_result
       until: replica_result.status == 200
       retries: "{{ (cluster_restore_timeout | default(86400)) | int // 30 }}" # timeout 24 hours
@@ -1104,7 +1152,7 @@
   when: "'replica' in groups and groups['replica'] | length > 0 and inventory_hostname in groups['replica']"
   tags: patroni, patroni_start_replica, point_in_time_recovery
 
-# create symlink pg_xlog/pg_wal to custom WAL dir
+# create symlink pg_wal to custom WAL dir
 - ansible.builtin.import_tasks: custom_wal_dir.yml
   when: postgresql_wal_dir is defined and postgresql_wal_dir | length > 0
   tags: patroni, custom_wal_dir, point_in_time_recovery

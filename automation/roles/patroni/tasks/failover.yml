@@ -3,7 +3,7 @@
   become: true
   become_user: postgres
   ansible.builtin.command: >-
-    patronictl -c /etc/patroni/patroni.yml failover {{ patroni_cluster_name }}
+    patronictl -c /etc/patroni/patroni.yml failover {{ patroni_scope }}
     --candidate {{ patroni_failover_candidate_name | default(ansible_hostname, true) }} --force
   environment:
     PATH: "{{ ansible_env.PATH | default('') }}:/usr/bin:/usr/local/bin"
@@ -16,6 +16,8 @@
         | default('8008') }}/leader
     status_code: 200
     ca_path: "{{ patroni_restapi_cafile | default(omit, true) }}"
+    client_cert: "{{ patroni_restapi_client_certfile | default(omit, true) }}"
+    client_key: "{{ patroni_restapi_client_keyfile | default(omit, true) }}"
   register: patroni_failover_leader_result
   changed_when: false
   check_mode: false

@@ -1,0 +1,43 @@
+---
+# postgres_exporter and pgbouncer_exporter connect with a dedicated user that has the 'pg_monitor' role.
+# The user is created on the primary: by deploy_pgcluster.yml and config_pgcluster.yml, but not by add_node.yml
+# (the user already exists), nor on a standby cluster (read-only; the user comes from the source cluster).
+- block:
+    - name: Create the PostgreSQL user for the Prometheus exporters
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_user:
+        name: "{{ prometheus_exporters_db_user }}"
+        password: "{{ prometheus_exporters_db_password }}"
+        encrypted: true
+        role_attr_flags: "LOGIN"
+        login_host: "{{ postgresql_login_host }}"
+        login_port: "{{ postgresql_port }}"
+        login_user: "{{ patroni_superuser_username }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
+        login_db: "postgres"
+      no_log: true
+
+    - name: Grant the pg_monitor role to the PostgreSQL user for the Prometheus exporters
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_membership:
+        group: pg_monitor
+        target_role: "{{ prometheus_exporters_db_user }}"
+        login_host: "{{ postgresql_login_host }}"
+        login_port: "{{ postgresql_port }}"
+        login_user: "{{ patroni_superuser_username }}"
+        login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password | bool else omit }}"
+        login_db: "postgres"
+      no_log: true
+      when: not ansible_check_mode # the user is not actually created in check mode
+  vars:
+    prometheus_exporters_db_primary_host: >-
+      {{
+        patroni_shard_primaries[0]
+        | default(patroni_bootstrap_host if not postgresql_cluster_maintenance | default(false) | bool else '', true)
+      }}
+  when:
+    - prometheus_exporters_manage_db_user | bool
+    - not patroni_standby_cluster_enabled
+    - inventory_hostname == prometheus_exporters_db_primary_host

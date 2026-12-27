@@ -1,10 +1,10 @@
 ---
-# Blue-green upgrade method: inventory example
+# Blue-green upgrade inventory for four PostgreSQL shards behind PgDog.
 all:
   vars:
     # upgrade settings
-    pg_old_version: 17 # the current (old) version of PostgreSQL
-    pg_new_version: 18 # the target (new) version of PostgreSQL for the upgrade
+    pg_old_version: 18 # the current (old) version of PostgreSQL
+    pg_new_version: 19 # the target (new) version of PostgreSQL for the upgrade
     pg_replication_database: "all" # dbname for replication, 'all' for the entire cluster
     # connection settings
     ansible_ssh_user: root
@@ -12,12 +12,26 @@ all:
     ansible_python_interpreter: /usr/bin/python3
   children:
     source_cluster:
+      vars:
+        cluster_name: orders-db
       hosts:
-        10.128.64.141:
-        10.128.64.142:
-        10.128.64.143:
+        orders-db-shard0-pg01: {ansible_host: 10.128.64.140, shard_id: 0}
+        orders-db-shard0-pg02: {ansible_host: 10.128.64.141, shard_id: 0}
+        orders-db-shard1-pg01: {ansible_host: 10.128.64.142, shard_id: 1}
+        orders-db-shard1-pg02: {ansible_host: 10.128.64.143, shard_id: 1}
+        orders-db-shard2-pg01: {ansible_host: 10.128.64.144, shard_id: 2}
+        orders-db-shard2-pg02: {ansible_host: 10.128.64.145, shard_id: 2}
+        orders-db-shard3-pg01: {ansible_host: 10.128.64.146, shard_id: 3}
+        orders-db-shard3-pg02: {ansible_host: 10.128.64.147, shard_id: 3}
     target_cluster:
+      vars:
+        cluster_name: orders-db-19
       hosts:
-        10.128.64.151:
-        10.128.64.152:
-        10.128.64.153:
+        orders-db-19-shard0-pg01: {ansible_host: 10.128.64.150, shard_id: 0}
+        orders-db-19-shard0-pg02: {ansible_host: 10.128.64.151, shard_id: 0}
+        orders-db-19-shard1-pg01: {ansible_host: 10.128.64.152, shard_id: 1}
+        orders-db-19-shard1-pg02: {ansible_host: 10.128.64.153, shard_id: 1}
+        orders-db-19-shard2-pg01: {ansible_host: 10.128.64.154, shard_id: 2}
+        orders-db-19-shard2-pg02: {ansible_host: 10.128.64.155, shard_id: 2}
+        orders-db-19-shard3-pg01: {ansible_host: 10.128.64.156, shard_id: 3}
+        orders-db-19-shard3-pg02: {ansible_host: 10.128.64.157, shard_id: 3}

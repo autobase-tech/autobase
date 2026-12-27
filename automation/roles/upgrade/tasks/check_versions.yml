@@ -1,0 +1,11 @@
+---
+- name: Check the source and target PostgreSQL major versions
+  ansible.builtin.assert:
+    that:
+      - pg_old_version | string is match('^[0-9]+$')
+      - pg_new_version | string is match('^[0-9]+$')
+      - pg_old_version | int >= 12
+      - pg_new_version | int >= 12
+    fail_msg: >-
+      Set pg_old_version and pg_new_version to PostgreSQL major versions of 12 or later.
+      Configured: pg_old_version='{{ pg_old_version }}', pg_new_version='{{ pg_new_version }}'.

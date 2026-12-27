@@ -32,7 +32,7 @@ collections:
 
 1. Prepare your inventory file
 
-Note: It should follow the example [inventory](https://github.com/autobase-tech/autobase/blob/main/automation/inventory.example) structure and include required groups such as `master`, `replica` (as part of the `postgres_cluster` group), `etcd_cluster`, and others.
+The [YAML inventory example](inventory.example.yml) defines four Patroni shards behind PgDog. For a single Patroni cluster, omit `shard_id` and use one bootstrap host in `master`. See [deploying and operating PgDog shards](roles/pgdog/README.md#deploy-a-sharded-cluster) for the group layout and maintenance commands.
 
 2. Prepare your variables file
 
@@ -43,7 +43,7 @@ Refer to the default [variables](https://github.com/autobase-tech/autobase/blob/
 Execute it directly:
 
 ```bash
-ansible-playbook -i inventory vitabaks.autobase.deploy_pgcluster
+ansible-playbook -i inventory.yml vitabaks.autobase.deploy_pgcluster
 ```
 
 Or include the playbook in your project by calling it from within an existing playbook:
@@ -117,7 +117,7 @@ Autobase adheres to a modular design separating atomic logic (roles) and orchest
   - `pg_logical_switchover_rollback` -  Switches PostgreSQL traffic back to the source cluster.
   - `pg_logical_replication_stop` - Clean up publications, subscriptions, and replication slots.
 - `enable_backups` – Enable pgBackRest or WAL-G for an existing PostgreSQL cluster. If `cloud_backup_provider` is defined, the playbook can also provision S3 or other supported cloud backup storage.
-- `backup_pgcluster` – Run the pgBackRest or WAL-G backup command on the current Patroni leader, or on the host set in `backup_pgcluster_target`.
+- `backup_pgcluster` – Back up each selected shard, or the shard of the host set in `backup_pgcluster_target`. With a dedicated pgBackRest repository, the backup runs on the repository host.
 - `backup_list` – Display the list of pgBackRest or WAL-G backups in text or JSON format.
 - `restore_pgcluster` – Restore the current PostgreSQL cluster from a pgBackRest or WAL-G backup. Archiving is preserved by default; when cloning into an independent cluster, explicitly set `disable_archive_command: true` to prevent archiving to the source repository.
 

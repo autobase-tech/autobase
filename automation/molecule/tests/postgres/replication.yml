@@ -1,5 +1,7 @@
 ---
 - name: Check PostgreSQL replication status
+  become: true
+  become_user: postgres
   postgresql_query:
     query: "SELECT pg_is_in_recovery(), count(*) FROM pg_stat_wal_receiver;"
     login_unix_socket: "{{ postgresql_unix_socket_dir }}"

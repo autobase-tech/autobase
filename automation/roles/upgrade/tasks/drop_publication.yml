@@ -13,7 +13,7 @@
     # Multiple publications (if pg_publication_count > 1)
     - name: '[Clean up logical replication] Drop publications'
       ansible.builtin.command: >-
-        {{ psql_command }} -tAXc "
+        {{ psql_command }} -d {{ dbname }} -tAXc "
         drop publication if exists {{ publication_name }}_{{ '%02d' % (idx + 1) }}"
       loop: "{{ range(0, pg_publication_count | int) | list }}"
       loop_control:
@@ -24,8 +24,10 @@
       when: pg_publication_count | int > 1
   vars:
     publication_name: "{{ pg_publication_name if not reverse_replication | default(false) | bool else pg_reverse_publication_name }}"
-    psql_command: "psql -h 127.0.0.1 -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
+    psql_command: "psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:
     PATH: "{{ ansible_env.PATH }}:{{ pg_new_bindir }}:{{ pg_old_bindir }}"
     PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+    # The cluster may be read-only after a switchover or rollback. Lift it for this cleanup session only.
+    PGOPTIONS: "-c default_transaction_read_only=off"
   when: patroni_cluster_leader | default(false) | bool
