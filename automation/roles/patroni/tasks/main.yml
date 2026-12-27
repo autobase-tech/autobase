@@ -19,18 +19,6 @@
 
 # Patroni install
 - block: # installation_method: "packages" and patroni_installation_method: "pip"
-    - name: Install setuptools
-      ansible.builtin.pip:
-        name: setuptools<66.0.0 # https://github.com/pypa/setuptools/issues/3772
-        state: present # Reuse a compatible setuptools installed by the OS package manager.
-        executable: pip3
-        extra_args: "--trusted-host=pypi.python.org --trusted-host=pypi.org --trusted-host=files.pythonhosted.org"
-        umask: "0022"
-      environment:
-        PATH: "{{ ansible_env.PATH }}:/usr/local/bin:/usr/bin"
-        PIP_BREAK_SYSTEM_PACKAGES: "1"
-      when: patroni_pip_requirements_repo | length < 1
-
     # Use master requirements if patroni_install_version is 'latest' or explicitly forced via patroni_latest_requirements
     - name: Download Patroni requirements.txt
       ansible.builtin.get_url:
