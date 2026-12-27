@@ -16,6 +16,15 @@
   environment: "{{ proxy_env | default({}) }}"
   when: installation_method == "packages" and patroni_installation_method == "pip"
 
+# pip creates the script again as bin_t. Without the relabel, Patroni and PostgreSQL would start unconfined.
+- name: Apply SELinux file contexts to Patroni
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+  vars:
+    selinux_relabel_paths: ["/usr/local/bin/patroni", "/usr/bin/patroni"]
+  when: installation_method == "packages" and patroni_installation_method == "pip"
+
 # patroni_installation_method: "rpm/deb"
 - block:
     # Debian

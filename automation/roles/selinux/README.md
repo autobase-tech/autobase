@@ -51,11 +51,14 @@ For PgDog it labels `pgdog_listen_port`, and the optional `pgdog_healthcheck_por
 as `pgdog_port_t`.
 The Consul policy allows TCP health checks against PgDog when its module is installed.
 
+When `tls_cert_generate` is enabled, `tls_dir`, `pgbouncer_tls_dir` and `pgdog_tls_dir` are labelled `cert_t`,
+including custom locations, so that PostgreSQL, Patroni and the connection pooler can read the certificates.
+
 PgDog's executable is labelled `pgdog_exec_t`, its configuration directory (including a custom `pgdog_conf_dir`)
-is labelled `pgdog_etc_t`, and its TLS directory is labelled `cert_t` when TLS is enabled. The PostgreSQL policy
-is extended to read these certificates as well, since both services can share the directory. PgDog reads its
-configuration and certificates, connects to PostgreSQL over TCP and logs to the journal; it has no access to
-PostgreSQL data files. The binary is relabelled during installation and version updates, and the configuration
+is labelled `pgdog_etc_t`, and `two_phase_commit_wal_dir` from `pgdog_general_parameters` is labelled
+`pgdog_var_lib_t`. Create the WAL directory before you run the playbook, because a directory created later gets
+its label only on the next run. PgDog reads its configuration and certificates, writes the two-phase commit WAL,
+connects to PostgreSQL over TCP and logs to the journal; it has no access to PostgreSQL data files. The binary is relabelled during installation and version updates, and the configuration
 and TLS files are relabelled before the service starts or reloads. PgDog requires a RHEL 10 compatible host
 because its release binaries require glibc 2.39 or newer.
 
@@ -71,7 +74,11 @@ because its release binaries require glibc 2.39 or newer.
 - Service parent directories whose expected type is `default_t` receive an exact directory rule with `etc_t`,
   so the services can traverse custom roots such as `/pool`. Other existing rules are preserved. Relabelling
   a shared parent does not recurse through neighbouring directories.
-- PgBouncer relabels both binary locations and its configuration/log directories during deployment and
+- The pgBackRest lock directory (`/tmp/pgbackrest` or `lock-path`) is relabelled as well, because a directory
+  created before the modules were loaded would block WAL archiving. `/tmp/pgbackrest` gets the right label even
+  if an unconfined `pgbackrest` command creates it.
+- `update_pgcluster.yml` relabels Patroni after a `pip` update, which replaces the labelled script.
+- PgBouncer relabels both binary locations and its configuration, log and TLS directories during deployment and
   `config_pgcluster.yml`, including runs tagged `pgbouncer_conf`. On an existing cluster, restart PgBouncer
   one node at a time after enabling confinement; a reload does not change the running process's domain.
 - Not covered: pg_probackup, netdata, a dedicated pgBackRest repository host, and the Consul DNS forwarding

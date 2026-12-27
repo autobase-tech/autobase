@@ -34,7 +34,8 @@ case "$VARIANT" in
     PATHS="$PATHS /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
       /var/log/pgbackrest:pgbackrest_log_t /var/lib/pgbackrest:pgbackrest_var_lib_t
       /var/spool/pgbackrest:pgbackrest_spool_t /usr/bin/pgbackrest:pgbackrest_exec_t
-      /etc/haproxy/haproxy.cfg:haproxy_conf_t /usr/local/bin/confd:confd_exec_t /etc/confd:confd_etc_t"
+      /etc/haproxy/haproxy.cfg:haproxy_conf_t /usr/local/bin/confd:confd_exec_t /etc/confd:confd_etc_t
+      /pool:etc_t /pool/tls:cert_t /pool/tls/server.key:cert_t"
     PERMISSIVE_DOMAINS="haproxy_t keepalived_t"
     BACKUP_DOMAIN="pgbackrest_t"
     ;;
@@ -50,7 +51,7 @@ case "$VARIANT" in
     PATHS="$PATHS /usr/local/bin/pgdog:pgdog_exec_t /pool:etc_t /pool/pgdog:pgdog_etc_t
       /pool/pgdog/pgdog.toml:pgdog_etc_t /pool/pgdog/users.toml:pgdog_etc_t
       /pool/tls:cert_t /pool/tls/server.key:cert_t
-      /pool/tls/server.crt:cert_t /pool/tls/ca.crt:cert_t
+      /pool/tls/server.crt:cert_t /pool/tls/ca.crt:cert_t /pool/pgdog-wal:pgdog_var_lib_t
       /usr/local/bin/etcd:etcd_exec_t /var/lib/etcd:etcd_var_lib_t
       /var/log/pgbackrest:pgbackrest_log_t /var/lib/pgbackrest:pgbackrest_var_lib_t
       /var/spool/pgbackrest:pgbackrest_spool_t /usr/bin/pgbackrest:pgbackrest_exec_t"
@@ -81,6 +82,12 @@ for ip in $ips; do
     type=$("${SSH[@]}" "root@$ip" "stat -c %C $path | cut -d: -f3")
     [ "$type" = "$expected" ] || fail "$ip: $path is ${type:-missing}, expected $expected"
   done
+
+  # stanza-create runs unconfined and can be the first to create the lock directory.
+  if [ "$BACKUP_DOMAIN" = pgbackrest_t ]; then
+    type=$("${SSH[@]}" "root@$ip" "stat -c %C /tmp/pgbackrest 2>/dev/null | cut -d: -f3")
+    [ "${type:-pgbackrest_tmp_t}" = pgbackrest_tmp_t ] || fail "$ip: /tmp/pgbackrest is $type, expected pgbackrest_tmp_t"
+  fi
 
   for domain in $PERMISSIVE_DOMAINS; do
     "${SSH[@]}" "root@$ip" "semanage permissive -l | grep -qx $domain" && fail "$ip: $domain is a permissive domain"

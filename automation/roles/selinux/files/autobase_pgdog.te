@@ -5,6 +5,7 @@ policy_module(autobase_pgdog, 1.0.0)
 # PgDog runs as pgdog_t, reads its configuration and TLS certificates, and
 # routes client connections to PostgreSQL over TCP. It writes its logs to
 # the systemd journal and does not need access to PostgreSQL data files.
+# The only files it writes are the two-phase commit WAL, if it is enabled.
 #
 
 type pgdog_t;
@@ -13,6 +14,10 @@ init_daemon_domain(pgdog_t, pgdog_exec_t)
 
 type pgdog_etc_t;
 files_config_file(pgdog_etc_t)
+
+# Two-phase commit WAL (two_phase_commit_wal_dir), used for crash recovery
+type pgdog_var_lib_t;
+files_type(pgdog_var_lib_t)
 
 # Client connections and the optional HTTP healthcheck and OpenMetrics listeners
 type pgdog_port_t;
@@ -35,6 +40,10 @@ allow pgdog_t self:netlink_route_socket r_netlink_socket_perms;
 read_files_pattern(pgdog_t, pgdog_etc_t, pgdog_etc_t)
 list_dirs_pattern(pgdog_t, pgdog_etc_t, pgdog_etc_t)
 
+# WAL segments are created, appended and removed in an existing directory
+manage_files_pattern(pgdog_t, pgdog_var_lib_t, pgdog_var_lib_t)
+files_search_var_lib(pgdog_t)
+
 files_read_etc_files(pgdog_t)
 files_read_usr_files(pgdog_t)
 kernel_read_system_state(pgdog_t)
@@ -48,15 +57,6 @@ miscfiles_read_localization(pgdog_t)
 miscfiles_read_generic_certs(pgdog_t)
 sysnet_read_config(pgdog_t)
 logging_send_syslog_msg(pgdog_t)
-
-# The TLS directory can be shared with PostgreSQL; both must be able to
-# read certificates after it is labelled cert_t, including custom paths.
-optional_policy(`
-	gen_require(`
-		type postgresql_t;
-	')
-	miscfiles_read_generic_certs(postgresql_t)
-')
 
 # PgDog follows role changes by querying each PostgreSQL server directly.
 corenet_tcp_bind_generic_node(pgdog_t)

@@ -190,15 +190,9 @@
         - { path: "{{ consul_configd_path }}", ftype: a, setype: consul_etc_t }
         - { path: "{{ consul_data_path }}", ftype: a, setype: consul_var_lib_t }
         - { path: "{{ consul_log_path }}", ftype: a, setype: consul_log_t }
-        - { path: "{{ selinux_consul_run_path }}", ftype: a, setype: consul_var_run_t }
+        - { path: "{{ consul_run_path | regex_replace('^(/var)?/run/', selinux_run_prefix) }}", ftype: a, setype: consul_var_run_t }
       loop_control:
         label: "{{ item.path }}"
-      vars:
-        # semanage rejects a path that the policy defines as an alias: /run is an alias of
-        # /var/run before RHEL 10, and /var/run is an alias of /run since RHEL 10.
-        selinux_consul_run_path: >-
-          {{ consul_run_path | regex_replace('^(/var)?/run/',
-             '/run/' if ansible_distribution_major_version | int >= 10 else '/var/run/') }}
       when: "'autobase_consul' in selinux_policy_modules"
 
     - name: SELinux | assign the PgDog listener ports
@@ -221,14 +215,24 @@
         - "'autobase_pgdog' in selinux_policy_modules"
         - pgdog_conf_dir != '/etc/pgdog'
 
-    - name: SELinux | add file context rules for the PgDog TLS directory
+    # After the configuration directory: the last matching local rule wins.
+    - name: SELinux | add file context rules for the PgDog two-phase commit WAL directory
       community.general.sefcontext:
-        target: "{{ pgdog_tls_dir | regex_escape }}(/.*)?"
-        setype: cert_t
+        target: "{{ pgdog_general_parameters.two_phase_commit_wal_dir | regex_escape }}(/.*)?"
+        setype: pgdog_var_lib_t
         state: present
       when:
         - "'autobase_pgdog' in selinux_policy_modules"
-        - tls_cert_generate | default(false) | bool
+        - pgdog_general_parameters.two_phase_commit_wal_dir | default('', true) | length > 0
+
+    # A custom tls_dir can be anywhere, for example in default_t, which no confined service can read.
+    - name: SELinux | add file context rules for the TLS directories
+      community.general.sefcontext:
+        target: "{{ item | regex_escape }}(/.*)?"
+        setype: cert_t
+        state: present
+      loop: "{{ selinux_tls_dirs }}"
+      when: "'autobase_patroni' in selinux_policy_modules"
 
     - name: SELinux | add file context rules for a custom etcd data directory
       community.general.sefcontext:
@@ -242,7 +246,7 @@
     # autobase_pgbackrest.fc labels the default paths; custom ones from pgbackrest_conf need rules.
     - name: SELinux | add file context rules for custom pgBackRest paths
       community.general.sefcontext:
-        target: "{{ item.value }}(/.*)?"
+        target: "{{ item.value | regex_replace('^(/var)?/run/', selinux_run_prefix) }}(/.*)?"
         setype: "{{ selinux_pgbackrest_path_types[item.option] }}"
         state: present
       loop: "{{ pgbackrest_conf.global | default([]) | selectattr('option', 'in', selinux_pgbackrest_path_types.keys() | list) | list }}"

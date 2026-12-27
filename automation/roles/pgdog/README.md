@@ -261,7 +261,7 @@ With `allow_change`, one client login attempt with an invalid password can resul
 Autobase writes `users.toml` first, then runs `pgdog configcheck` before replacing `pgdog.toml`. Both files are in `pgdog_conf_dir`. The `pgdog` service logs to the systemd journal.
 
 On RHEL 10 compatible hosts with SELinux enabled, `selinux_confine_services: true` runs PgDog in `pgdog_t`.
-Autobase labels its binary, configuration and TLS files, assigns the configured listener ports, and allows
+Autobase labels its binary, configuration, TLS and two-phase commit WAL files, assigns the configured listener ports, and allows
 backend connections to PostgreSQL and Consul TCP health checks. Existing processes enter the domain on their
 next restart; enable the policy with `config_pgcluster.yml`, then restart PgDog one node at a time.
 

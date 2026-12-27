@@ -5,3 +5,5 @@ etcd_metrics_port: 2381 # etcd does not start if it cannot bind this port
 with_haproxy_load_balancing: true
 pgbouncer_install: true
 pgbackrest_install: true
+# A custom TLS directory shared by PostgreSQL, Patroni and PgBouncer.
+tls_dir: "/pool/tls"

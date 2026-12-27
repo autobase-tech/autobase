@@ -9,6 +9,8 @@ PSQL=(psql -h 127.0.0.1 -p 16432 -U db1_user -d db1 -v ON_ERROR_STOP=1 -At)
 systemctl reload pgdog
 systemctl restart pgdog
 ps -C pgdog -o label= | cut -d: -f3 | sort -u | grep -x pgdog_t
+# The two-phase commit WAL was opened, so a segment exists.
+[ -n "$(ls /pool/pgdog-wal)" ] || { echo 'FAIL PgDog did not create a two-phase commit WAL segment'; exit 1; }
 
 # Every instance must route writes to the primary, regardless of the local node's role.
 "${PSQL[@]}" -c 'CREATE TABLE IF NOT EXISTS pgdog_selinux_test (id int); INSERT INTO pgdog_selinux_test VALUES (1) RETURNING id' \

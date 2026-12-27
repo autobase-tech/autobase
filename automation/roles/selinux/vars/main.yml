@@ -1,0 +1,11 @@
+---
+# semanage rejects a path that the policy defines as an alias: /run is an alias of
+# /var/run before RHEL 10, and /var/run is an alias of /run since RHEL 10.
+selinux_run_prefix: "{{ '/run/' if ansible_distribution_major_version | int >= 10 else '/var/run/' }}"
+
+# Directories with the certificates that PostgreSQL, Patroni, vip-manager and the pooler read.
+selinux_tls_dirs: >-
+  {{ ([tls_dir]
+      + ([pgbouncer_tls_dir] if pgbouncer_install | default(false) | bool else [])
+      + ([pgdog_tls_dir] if pgdog_install | default(false) | bool else [])) | unique
+     if tls_cert_generate | default(false) | bool else [] }}

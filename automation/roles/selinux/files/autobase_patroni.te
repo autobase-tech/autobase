@@ -108,6 +108,9 @@ ps_process_pattern(patroni_t, postgresql_t)
 allow patroni_t postgresql_t:process signal_perms;
 stream_connect_pattern(patroni_t, postgresql_var_run_t, postgresql_var_run_t, postgresql_t)
 
+# The TLS directory (tls_dir) is labelled cert_t, wherever it is
+miscfiles_read_generic_certs(postgresql_t)
+
 # initdb reads the password file Patroni writes to /tmp
 read_files_pattern(postgresql_t, patroni_tmp_t, patroni_tmp_t)
 

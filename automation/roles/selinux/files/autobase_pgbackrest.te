@@ -83,6 +83,14 @@ manage_files_pattern(pgbackrest_t, pgbackrest_spool_t, pgbackrest_spool_t)
 manage_dirs_pattern(pgbackrest_t, pgbackrest_tmp_t, pgbackrest_tmp_t)
 manage_files_pattern(pgbackrest_t, pgbackrest_tmp_t, pgbackrest_tmp_t)
 files_tmp_filetrans(pgbackrest_t, pgbackrest_tmp_t, { dir file })
+# pgBackRest started by Ansible or an operator (sudo -u postgres) stays unconfined and can be the
+# first to create /tmp/pgbackrest. Without this, archive_command could not use the lock directory.
+optional_policy(`
+	gen_require(`
+		type unconfined_t;
+	')
+	files_tmp_filetrans(unconfined_t, pgbackrest_tmp_t, dir, "pgbackrest")
+')
 
 ########################################
 #
