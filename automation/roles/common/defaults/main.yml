@@ -593,6 +593,8 @@ pgbouncer_server_tls_ciphers: "secure"
 pgbouncer_server_tls_key_file: "{{ tls_privatekey }}"
 pgbouncer_server_tls_cert_file: "{{ tls_cert }}"
 pgbouncer_server_tls_ca_file: "{{ tls_ca_cert }}"
+# Additional [pgbouncer] parameters not covered by dedicated variables, e.g. {server_login_retry: 2}
+pgbouncer_extra_params: {}
 
 pgbouncer_pools:
   - { name: "postgres", dbname: "postgres", pool_parameters: "" }
