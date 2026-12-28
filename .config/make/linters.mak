@@ -19,12 +19,23 @@ prepare-collections: ## Prepare collection for ansible-lint
 	mkdir -p $(dir $(COLLECTION_PATH))
 	ln -sfn $(COLLECTION_SRC) $(COLLECTION_PATH)
 
+# Collections from automation/galaxy.yml that the "ansible" package does not include, or includes in an older version.
+# Installed from GitHub so that ansible-lint does not depend on Ansible Galaxy.
+LINT_COLLECTIONS := \
+	git+https://github.com/ansible-collections/azure.git,v4.3.0 \
+	git+https://github.com/ansible-collections/community.digitalocean.git,1.27.0
+
+.PHONY: prepare-lint-collections
+prepare-lint-collections: prepare-collections ## Install collections missing from the "ansible" package
+	$(ACTIVATE_VENV) && \
+	ansible-galaxy collection install --no-deps -p $(COLLECTION_ROOT) $(LINT_COLLECTIONS)
+
 .PHONY: linter-ansible-lint
-linter-ansible-lint: prepare-collections ## Lint Ansible files using ansible-lint
+linter-ansible-lint: prepare-lint-collections ## Lint Ansible files using ansible-lint
 	echo "ansible-lint #########################################################"
 	$(ACTIVATE_VENV) && \
 	ANSIBLE_COLLECTIONS_PATH=$(COLLECTION_ROOT) \
-	ansible-lint --force-color --parseable ./automation
+	ansible-lint --offline --force-color --parseable ./automation
 
 .PHONY: linter-yamllint
 linter-yamllint: ## Lint YAML files using yamllint
