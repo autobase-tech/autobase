@@ -22,5 +22,9 @@ echo
 sleep 20
 api /cluster | python3 -c "
 import json, sys
-for m in json.load(sys.stdin)['members']:
-    print(m['name'], m['role'], m['state'], m.get('timeline'))"
+members = json.load(sys.stdin)['members']
+for m in members:
+    print(m['name'], m['role'], m['state'], m.get('timeline'))
+leader = next((m['name'] for m in members if m['role'] == 'leader'), None)
+if leader != '$candidate':
+    sys.exit(f'FAIL the leader is {leader} after switchover, expected $candidate')"
