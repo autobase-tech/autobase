@@ -41,6 +41,3 @@ collections:
   - name: https://github.com/ansible-collections/ansible.utils.git
     type: git
     version: v6.1.1
-  - name: https://github.com/ansible-collections/ansible.windows.git # required by the consul role, even on Linux
-    type: git
-    version: 3.10.0
