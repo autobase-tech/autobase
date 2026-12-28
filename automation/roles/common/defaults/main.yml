@@ -848,8 +848,8 @@ patroni_watchdog_device: /dev/watchdog
 # If false, ensure that /dev/watchdog is available and can be used by the postgres user.
 patroni_watchdog_configure_softdog: true
 
+# Override binary names used by Patroni, e.g. {pg_basebackup: pg_tde_basebackup, pg_rewind: pg_tde_rewind}
 patroni_postgresql_bin_name: {}
-# override binary names used by Patroni, e.g. {pg_basebackup: pg_tde_basebackup, pg_rewind: pg_tde_rewind}
 
 patroni_postgresql_use_pg_rewind: true
 # try to use pg_rewind on the former leader when it joins cluster as a replica.
