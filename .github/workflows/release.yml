@@ -50,7 +50,8 @@ jobs:
           cd automation
           ansible-galaxy collection publish \
             vitabaks-autobase-${{ steps.tag.outputs.tag }}.tar.gz \
-            --token $ANSIBLE_GALAXY_TOKEN
+            --token $ANSIBLE_GALAXY_TOKEN \
+            || echo "::warning title=Ansible Galaxy::The collection was not published, publish it manually."
         env:
           ANSIBLE_GALAXY_TOKEN: ${{ secrets.ANSIBLE_GALAXY_TOKEN }}
 

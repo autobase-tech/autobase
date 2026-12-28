@@ -114,6 +114,7 @@ separately. Other Netdata collectors are unaffected.
 | `patroni_cluster_bootstrap_method` | `"initdb"`     | Bootstrap method (`initdb`, `wal-g`, `pgbackrest`, `pg_probackup`) |
 | `patroni_create_replica_methods`   | `[basebackup]` | List of replica creation methods.                                  |
 | `disable_archive_command` | `false` | Disable WAL archiving during and after recovery. Set to `true` when cloning into an independent cluster. |
+| `patroni_postgresql_bin_name` | `{}` | Override binary names used by Patroni (`postgresql.bin_name`), e.g. `{pg_basebackup: pg_tde_basebackup, pg_rewind: pg_tde_rewind}`. |
 
 ### Watchdog Configuration
 

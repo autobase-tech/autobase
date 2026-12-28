@@ -4,6 +4,9 @@
   "labels": ["dependencies"],
   "minimumReleaseAge": "3 days",
   "schedule": ["before 4am on Monday"],
+  "ansible-galaxy": {
+    "managerFilePatterns": ["/(^|/)requirements\\.git\\.ya?ml$/"]
+  },
   "packageRules": [
     {
       "description": "Group and schedule Python dependencies for bi-weekly updates",

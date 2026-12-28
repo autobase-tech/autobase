@@ -15,16 +15,23 @@ COLLECTION_ROOT := $(CURDIR)/.ansible-lint-env
 COLLECTION_PATH := $(COLLECTION_ROOT)/ansible_collections/$(COLLECTION_NAMESPACE)/$(COLLECTION_NAME)
 
 .PHONY: prepare-collections
-prepare-collections: ## Prepare collection for ansible-lint
+prepare-collections: ## Prepare collection for ansible-lint and Molecule
 	mkdir -p $(dir $(COLLECTION_PATH))
 	ln -sfn $(COLLECTION_SRC) $(COLLECTION_PATH)
 
+.PHONY: install-collections
+install-collections: prepare-collections ## Install collections from requirements.git.yml (skipped if the file has not changed)
+	cmp -s automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml || \
+	{ $(ACTIVATE_VENV) && \
+	ansible-galaxy collection install --force -r automation/requirements.git.yml -p $(COLLECTION_ROOT) && \
+	cp automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml; }
+
 .PHONY: linter-ansible-lint
-linter-ansible-lint: prepare-collections ## Lint Ansible files using ansible-lint
+linter-ansible-lint: install-collections ## Lint Ansible files using ansible-lint
 	echo "ansible-lint #########################################################"
 	$(ACTIVATE_VENV) && \
 	ANSIBLE_COLLECTIONS_PATH=$(COLLECTION_ROOT) \
-	ansible-lint --force-color --parseable ./automation
+	ansible-lint --offline --force-color --parseable ./automation
 
 .PHONY: linter-yamllint
 linter-yamllint: ## Lint YAML files using yamllint

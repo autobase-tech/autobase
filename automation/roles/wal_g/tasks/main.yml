@@ -264,7 +264,8 @@
     dest: "{{ postgresql_home_dir }}/.walg.json"
     owner: postgres
     group: postgres
-    mode: "0644"
+    # S3 credentials and WALG_LIBSODIUM_KEY: readable only by postgres (archive_command, cron)
+    mode: "0600"
   tags: wal-g, wal_g, wal_g_conf
 
 - name: Add WAL-G cron jobs
