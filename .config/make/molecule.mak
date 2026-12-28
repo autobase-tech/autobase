@@ -3,6 +3,14 @@ ACTIVATE_VENV = . .venv/bin/activate
 
 ## —— Molecule ———————————————————————————————————————————————————————————————————————————————————
 
+# Use the collection from the working tree, other collections are included in the "ansible" package.
+molecule-%: ANSIBLE_COLLECTIONS_PATH = $(COLLECTION_ROOT)
+
+molecule-test molecule-test-all molecule-test-scenario: prepare-collections
+molecule-converge molecule-converge-scenario molecule-reconverge: prepare-collections
+molecule-destroy molecule-destroy-all molecule-destroy-scenario: prepare-collections
+molecule-verify: prepare-collections
+
 .PHONY: molecule-test
 molecule-test: ## Run test sequence for default scenario
 	$(ACTIVATE_VENV) && cd automation && molecule test

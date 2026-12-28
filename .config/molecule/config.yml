@@ -1,4 +1,7 @@
 ---
+# Do not install collections from Galaxy: the "ansible" package already includes the ones used by the scenarios.
+prerun: false
+
 dependency:
   name: galaxy
   enabled: false
