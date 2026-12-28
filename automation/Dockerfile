@@ -18,7 +18,7 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/partial \
   # requirements
   && pip3 install --break-system-packages --no-cache-dir --retries 3 --timeout 60 \
     -r /autobase/automation/requirements.txt \
-  && ansible-galaxy install --force -r /autobase/automation/requirements.yml \
+  && ansible-galaxy install --force -r /autobase/automation/requirements.git.yml \
   && ansible-galaxy collection list \
   # Azure collection requirements
   && pip3 install --break-system-packages --no-cache-dir --retries 3 --timeout 60 \

@@ -34,9 +34,11 @@ You can also install the collection and its dependencies from GitHub, without us
 
 ```bash
 git clone https://github.com/autobase-tech/autobase.git
-ansible-galaxy collection install -r autobase/automation/requirements.yml
+ansible-galaxy collection install -r autobase/automation/requirements.git.yml
 ansible-galaxy collection install ./autobase/automation
 ```
+
+`requirements.git.yml` contains exact versions and replaces other versions of these collections if they are already installed. To keep them, install into a separate directory (`-p <path>` in both commands) and set `ANSIBLE_COLLECTIONS_PATH=<path>` when running the playbooks.
 
 #### Use Autobase playbook
 

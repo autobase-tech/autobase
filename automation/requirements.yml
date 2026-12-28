@@ -1,43 +1,26 @@
 ---
-# Collections are installed from GitHub, so Ansible Galaxy is not required.
-# Keep all dependencies from galaxy.yml, and their dependencies, in this list: ansible-galaxy looks for the missing ones in Galaxy.
 collections:
-  - name: https://github.com/ansible-collections/amazon.aws.git
-    type: git
-    version: 12.2.0
-  - name: https://github.com/ansible-collections/community.aws.git
-    type: git
-    version: 12.1.0
-  - name: https://github.com/ansible-collections/google.cloud.git
-    type: git
-    version: v1.16.0
-  - name: https://github.com/ansible-collections/azure.git
-    type: git
-    version: v4.3.0
-  - name: https://github.com/ansible-collections/community.digitalocean.git
-    type: git
-    version: 1.27.0 # EOL. TODO: replace with digitalocean.cloud
-  - name: https://github.com/ansible-collections/hetzner.hcloud.git
-    type: git
-    version: 7.3.0
-  - name: https://github.com/ansible-collections/community.postgresql.git
-    type: git
-    version: 5.1.5
-  - name: https://github.com/ansible-collections/community.docker.git
-    type: git
-    version: 5.4.2
-  - name: https://github.com/ansible-collections/community.general.git
-    type: git
-    version: 14.1.0
-  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git # required by community.docker and community.general
-    type: git
-    version: 1.1.5
-  - name: https://github.com/ansible-collections/community.crypto.git
-    type: git
-    version: 3.7.0
-  - name: https://github.com/ansible-collections/ansible.posix.git
-    type: git
-    version: 2.2.2
-  - name: https://github.com/ansible-collections/ansible.utils.git
-    type: git
-    version: v6.1.1
+  - name: amazon.aws
+    version: ">=11.5.1"
+  - name: community.aws
+    version: ">=11.2.2"
+  - name: google.cloud
+    version: ">=1.15.0"
+  - name: azure.azcollection
+    version: ">=4.0.0"
+  - name: community.digitalocean # TODO: replace with digitalocean.cloud
+    version: ">=1.27.0" # EOL
+  - name: hetzner.hcloud
+    version: ">=6.12.0"
+  - name: community.postgresql
+    version: ">=4.2.0"
+  - name: community.docker
+    version: ">=5.4.0"
+  - name: community.general
+    version: ">=13.5.1"
+  - name: community.crypto
+    version: ">=3.5.1"
+  - name: ansible.posix
+    version: ">=2.2.2"
+  - name: ansible.utils
+    version: ">=6.1.1"
