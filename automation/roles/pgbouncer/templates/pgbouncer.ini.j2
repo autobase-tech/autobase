@@ -74,5 +74,8 @@ server_tls_ciphers = {{ pgbouncer_server_tls_ciphers | default('secure') }}
 {% endif %}
 log_connections = 0
 log_disconnections = 0
+{% for key, value in (pgbouncer_extra_params | default({})).items() %}
+{{ key }} = {{ value }}
+{% endfor %}
 
 # Documentation https://pgbouncer.github.io/config.html

@@ -43,6 +43,7 @@ This role installs and configures [PgBouncer](https://www.pgbouncer.org/), a lig
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `pgbouncer_ignore_startup_parameters` | `"extra_float_digits,geqo,search_path"` | Comma-separated list of parameters to ignore |
+| `pgbouncer_extra_params` | `{}` | Additional `[pgbouncer]` settings without a dedicated variable, e.g. `{server_login_retry: 2}` |
 
 ### TLS Configuration
 
