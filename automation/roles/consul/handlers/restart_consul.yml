@@ -20,18 +20,3 @@
   ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_consul_mac.yml"
   when: ansible_os_family == "Darwin"
   listen: "restart consul"
-
-- name: restart consul on windows
-  ansible.windows.win_service:
-    name: consul
-    state: restarted
-  # Some tasks with `become: true` end up calling this task. Unfortunately, the `become`
-  # property is evaluated before the `when` condition and this results in an Ansible
-  # error.
-  become: false
-  when: ansible_os_family == "Windows"
-  register: windows_service_started
-  retries: 3
-  delay: 1
-  until: windows_service_started is succeeded
-  listen: "restart consul"

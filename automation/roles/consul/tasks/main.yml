@@ -68,13 +68,6 @@
   ansible.builtin.include_tasks: nix.yml
   when: ansible_os_family != 'Windows'
 
-# -----------------------------------------------------------------------
-# Tasks for Windows
-# -----------------------------------------------------------------------
-- name: Include Windows tasks
-  ansible.builtin.include_tasks: windows.yml
-  when: ansible_os_family == 'Windows'
-
 - name: Include services management
   ansible.builtin.import_tasks: services.yml
   when:

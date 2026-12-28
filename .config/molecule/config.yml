@@ -1,4 +1,7 @@
 ---
+# Collections are installed by the "make molecule-*" targets, see .config/make/molecule.mak
+prerun: false
+
 dependency:
   name: galaxy
   enabled: false
