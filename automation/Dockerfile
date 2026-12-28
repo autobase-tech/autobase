@@ -18,13 +18,7 @@ RUN apt-get clean && rm -rf /var/lib/apt/lists/partial \
   # requirements
   && pip3 install --break-system-packages --no-cache-dir --retries 3 --timeout 60 \
     -r /autobase/automation/requirements.txt \
-  # TODO: restore the installation from requirements.yml when Ansible Galaxy is available again
-  # https://forum.ansible.com/t/galaxy-ansible-com-currently-down/47041
-  # && ansible-galaxy install --force -r /autobase/automation/requirements.yml \
-  # Until then, install only the collections missing or outdated in the "ansible" package from GitHub
-  && ansible-galaxy collection install --no-deps -p /root/.ansible/collections \
-    git+https://github.com/ansible-collections/azure.git,v4.3.0 \
-    git+https://github.com/ansible-collections/community.digitalocean.git,1.27.0 \
+  && ansible-galaxy install --force -r /autobase/automation/requirements.yml \
   && ansible-galaxy collection list \
   # Azure collection requirements
   && pip3 install --break-system-packages --no-cache-dir --retries 3 --timeout 60 \

@@ -28,6 +28,16 @@ collections:
     version: 2.11.0
 ```
 
+#### Install from GitHub
+
+If Ansible Galaxy is unavailable, install the collection and its dependencies from GitHub. Install the dependencies first, otherwise `ansible-galaxy` looks for them in Galaxy:
+
+```bash
+git clone https://github.com/autobase-tech/autobase.git
+ansible-galaxy collection install -r autobase/automation/requirements.yml
+ansible-galaxy collection install ./autobase/automation
+```
+
 #### Use Autobase playbook
 
 1. Prepare your inventory file
