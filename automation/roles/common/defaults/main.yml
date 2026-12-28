@@ -866,6 +866,14 @@ patroni_remove_data_directory_on_diverged_timelines: false
 # https://patroni.readthedocs.io/en/latest/replica_bootstrap.html#bootstrap
 patroni_cluster_bootstrap_method: "initdb" # or "wal-g", "pgbackrest", "pg_probackup"
 
+# Override names of PostgreSQL binaries used by Patroni (postgresql.bin_name).
+# https://patroni.readthedocs.io/en/latest/yaml_configuration.html#postgresql
+# Example for Percona pg_tde with WAL encryption:
+# patroni_postgresql_bin_name:
+#   pg_basebackup: pg_tde_basebackup
+#   pg_rewind: pg_tde_rewind
+patroni_postgresql_bin_name: {}
+
 # https://patroni.readthedocs.io/en/latest/replica_bootstrap.html#building-replicas
 patroni_create_replica_methods:
   #  - pgbackrest
