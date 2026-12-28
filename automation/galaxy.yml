@@ -30,17 +30,19 @@ tags:
   - autobase
 
 dependencies:
-  amazon.aws: ">=10.3.2"
-  community.aws: ">=10.1.1"
-  google.cloud: ">=1.13.0"
+  amazon.aws: ">=11.5.1"
+  community.aws: ">=11.2.2"
+  google.cloud: ">=1.15.0"
   azure.azcollection: ">=4.0.0"
   community.digitalocean: ">=1.27.0"
-  hetzner.hcloud: ">=6.10.0"
+  hetzner.hcloud: ">=6.12.0"
   community.postgresql: ">=4.2.0"
-  community.docker: ">=5.2.1"
-  community.general: ">=12.6.2"
-  ansible.posix: ">=2.2.0"
-  ansible.utils: ">=6.0.3"
+  community.docker: ">=5.4.0"
+  community.general: ">=13.5.1"
+  community.crypto: ">=3.5.1"
+  ansible.posix: ">=2.2.2"
+  ansible.utils: ">=6.1.1"
+  ansible.windows: ">=3.9.2"
 
 repository: https://github.com/vitabaks/autobase
 documentation: https://autobase.tech/docs
