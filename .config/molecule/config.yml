@@ -1,5 +1,5 @@
 ---
-# Do not install collections from Galaxy: the "ansible" package already includes the ones used by the scenarios.
+# Collections are installed by the "make molecule-*" targets, see .config/make/molecule.mak
 prerun: false
 
 dependency:
