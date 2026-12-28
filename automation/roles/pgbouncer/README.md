@@ -45,6 +45,10 @@ This role installs and configures [PgBouncer](https://www.pgbouncer.org/), a lig
 | `pgbouncer_ignore_startup_parameters` | `"extra_float_digits,geqo,search_path"` | Comma-separated list of parameters to ignore |
 | `pgbouncer_extra_params` | `{}` | Additional `[pgbouncer]` settings without a dedicated variable, e.g. `{server_login_retry: 2}` |
 
+Notes on `pgbouncer_extra_params`:
+- Use `0` or `1` for on/off settings (e.g. `tcp_keepalive: 1`), not `true`/`false`: PgBouncer expects a number there and rejects `True`/`False`.
+- The role only reloads PgBouncer when the configuration changes. Settings that cannot be changed by a reload (e.g. `disable_pqexec`, `track_extra_parameters`, `unix_socket_mode`) take effect after a manual restart of the `pgbouncer` service.
+
 ### TLS Configuration
 
 | Variable | Default | Description |
