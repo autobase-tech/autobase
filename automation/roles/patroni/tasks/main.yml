@@ -257,7 +257,7 @@
 - name: Create patroni config file
   ansible.builtin.import_tasks: patroni.yml
   when: cluster_scaling is not defined or not cluster_scaling | bool
-  tags: patroni, patroni_conf
+  tags: patroni, patroni_conf, point_in_time_recovery
 
 - name: Create patroni log directory
   ansible.builtin.file:
@@ -648,17 +648,14 @@
   tags: patroni, patroni_start_master
 
 - block: # PITR (custom bootstrap)
-    # Prepare (install pexpect, ruamel.yaml)
-    - name: Prepare | Make sure the ansible required python library is exist
+    # required by ansible.builtin.expect
+    - name: Prepare | Make sure the pexpect Python library is installed
       ansible.builtin.pip:
-        name: "{{ item }}"
+        name: pexpect
         state: present
         executable: pip3
         extra_args: "--trusted-host=pypi.python.org --trusted-host=pypi.org --trusted-host=files.pythonhosted.org"
         umask: "0022"
-      loop:
-        - pexpect==4.9.0
-        - ruamel.yaml==0.17.40
       environment:
         PATH: "{{ ansible_env.PATH }}:/usr/local/bin:/usr/bin"
         PIP_BREAK_SYSTEM_PACKAGES: "1"
@@ -826,25 +823,28 @@
         - patroni_dynamic_json.stat.exists
         - not keep_patroni_dynamic_json | bool
 
-    - name: Edit patroni.dynamic.json | disable archive_command (if enabled)
-      vitabaks.autobase.yedit:
-        src: "{{ postgresql_data_dir }}/patroni.dynamic.json"
-        key: postgresql.parameters.archive_command
-        value: "cd ." # not doing anything yet with WAL-s
-        content_type: json
+    # In patroni.yml (bootstrap.dcs), archive_command is disabled by the patroni.yml.j2 template.
+    - name: Disable archive_command in patroni.dynamic.json (if enabled)
       when:
-        - patroni_dynamic_json is defined
-        - patroni_dynamic_json.stat is defined
-        - patroni_dynamic_json.stat.exists
         - disable_archive_command | bool
+        - keep_patroni_dynamic_json | bool
+        - patroni_dynamic_json.stat.exists | default(false)
+      block:
+        - name: Read patroni.dynamic.json
+          ansible.builtin.slurp:
+            src: "{{ postgresql_data_dir }}/patroni.dynamic.json"
+          register: patroni_dynamic_json_file
 
-    - name: Edit patroni.yml | disable archive_command (if enabled)
-      vitabaks.autobase.yedit:
-        src: /etc/patroni/patroni.yml
-        key: bootstrap.dcs.postgresql.parameters.archive_command
-        value: "cd ." # not doing anything yet with WAL-s
-      no_log: true # yedit returns the whole patroni.yml, including passwords.
-      when: disable_archive_command | bool
+        - name: Edit patroni.dynamic.json | disable archive_command
+          ansible.builtin.copy:
+            content: "{{ patroni_dynamic_json_file.content | b64decode | from_json | combine(archive_command_disabled, recursive=True) | to_json }}"
+            dest: "{{ postgresql_data_dir }}/patroni.dynamic.json"
+            mode: "{{ patroni_dynamic_json.stat.mode }}"
+          vars:
+            archive_command_disabled:
+              postgresql:
+                parameters:
+                  archive_command: "/bin/true"
   when: patroni_cluster_bootstrap_method != "initdb" and
     (pgbackrest_install | bool or wal_g_install | bool) and
     (cluster_scaling is not defined or not cluster_scaling | bool)
@@ -1017,7 +1017,6 @@
         login_port: "{{ postgresql_port }}"
         login_user: "{{ patroni_superuser_username }}"
         login_password: "{{ patroni_superuser_password if patroni_manage_superuser_password else omit }}"
-      register: postgresql_user_result
       loop:
         - { name: "{{ patroni_superuser_username }}", password: "{{ patroni_superuser_password }}", flags: "SUPERUSER" }
         - { name: "{{ patroni_replication_username }}", password: "{{ patroni_replication_password }}", flags: "LOGIN,REPLICATION" }
@@ -1053,25 +1052,6 @@
         - (postgresql_users is defined and postgresql_users | length > 0)
         - patroni_manage_superuser_password or item.name != patroni_superuser_username
         - item.state | default('present') == 'present' # do not recreate users that are meant to be removed
-
-    - name: Update postgresql authentication in patroni.yml
-      vitabaks.autobase.yedit:
-        src: /etc/patroni/patroni.yml
-        edits: "{{ auth_edits + (password_edit if patroni_manage_superuser_password else []) }}"
-        state: present
-      vars:
-        auth_edits:
-          - key: postgresql.authentication.replication.username
-            value: "{{ patroni_replication_username }}"
-          - key: postgresql.authentication.replication.password
-            value: "{{ patroni_replication_password }}"
-          - key: postgresql.authentication.superuser.username
-            value: "{{ patroni_superuser_username }}"
-        password_edit:
-          - key: postgresql.authentication.superuser.password
-            value: "{{ patroni_superuser_password }}"
-      no_log: true # Edits and the returned document contain passwords.
-      when: hostvars[patroni_bootstrap_host]['postgresql_user_result'] is changed
   when:
     - patroni_cluster_bootstrap_method != "initdb"
     - (pgbackrest_install | bool or wal_g_install | bool)
