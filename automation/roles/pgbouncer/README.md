@@ -46,6 +46,9 @@ This role installs and configures [PgBouncer](https://www.pgbouncer.org/), a lig
 | `pgbouncer_extra_params` | `{}` | Additional `[pgbouncer]` settings without a dedicated variable, e.g. `{server_login_retry: 2}` |
 
 Notes on `pgbouncer_extra_params`:
+- These settings are added at the end of the `[pgbouncer]` section and override the values set in the template (e.g. `log_connections`, `reserve_pool_size`), because PgBouncer uses the last value of a repeated setting.
+- If a setting has a dedicated variable (e.g. `pgbouncer_listen_port`), change it through that variable: other tasks and roles rely on it.
+- Do not override `so_reuseport`, `logfile`, `pidfile` or `unix_socket_dir` when `pgbouncer_processes` is greater than 1.
 - Use `0` or `1` for on/off settings (e.g. `tcp_keepalive: 1`), not `true`/`false`: PgBouncer expects a number there and rejects `True`/`False`.
 - The role only reloads PgBouncer when the configuration changes. Settings that cannot be changed by a reload (e.g. `disable_pqexec`, `track_extra_parameters`, `unix_socket_mode`) take effect after a manual restart of the `pgbouncer` service.
 
