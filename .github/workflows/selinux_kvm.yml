@@ -126,6 +126,7 @@ jobs:
       SELINUX: ${{ inputs.selinux || 'enforcing' }}
       INVENTORY: ${{ github.workspace }}/selinux-inventory
       OUT: ${{ github.workspace }}/selinux-report
+      ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.ansible-lint-env # see "make install-collections"
       PY_COLORS: "1"
       ANSIBLE_FORCE_COLOR: "1"
 
@@ -182,12 +183,11 @@ jobs:
       - name: Install dependencies
         run: |
           make bootstrap
-          mkdir -p ~/.ansible/collections/ansible_collections/vitabaks
-          ln -sfn "$PWD/automation" ~/.ansible/collections/ansible_collections/vitabaks/autobase
+          # From GitHub (requirements.git.yml), like the Molecule tests: Ansible Galaxy is not needed
+          make install-collections
           . .venv/bin/activate
           # Controller-side libraries for ansible.utils.ipaddr and json_query, not in requirements.txt
           pip install -q netaddr jmespath
-          ansible-galaxy collection install -r automation/requirements.yml
 
       - name: Check local and remote pgBackRest path selection
         working-directory: automation
