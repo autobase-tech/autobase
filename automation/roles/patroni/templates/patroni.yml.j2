@@ -132,9 +132,13 @@ bootstrap:
       use_pg_rewind: {{ patroni_postgresql_use_pg_rewind |string |d(false, true) |lower }}
       use_slots: true
       parameters:
-      {% for parameter in postgresql_parameters_dcs %}
+      {% set archiving_disabled = disable_archive_command | default(false) | bool and patroni_cluster_bootstrap_method != 'initdb' %}
+      {% for parameter in postgresql_parameters_dcs if not (archiving_disabled and parameter.option == 'archive_command') %}
         {{ parameter.option }}: "{{ parameter.value }}"
       {% endfor %}
+      {% if archiving_disabled %}
+        archive_command: "/bin/true"
+      {% endif %}
     {% if patroni_standby_cluster_enabled %}
     standby_cluster:
       {% if patroni_standby_cluster.host | default('', true) | length > 0 %}
@@ -205,6 +209,12 @@ postgresql:
 {% endif %}
   data_dir: {{ postgresql_data_dir }}
   bin_dir: {{ postgresql_bin_dir }}
+{% if patroni_postgresql_bin_name is defined and patroni_postgresql_bin_name | length > 0 %}
+  bin_name:
+{% for name, binary in patroni_postgresql_bin_name.items() %}
+    {{ name }}: {{ binary }}
+{% endfor %}
+{% endif %}
   config_dir: {{ postgresql_conf_dir }}
   pgpass: {{ postgresql_home_dir }}/.pgpass_patroni
   authentication:

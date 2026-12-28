@@ -1,24 +1,26 @@
 ---
 collections:
   - name: amazon.aws
-    version: ">=10.3.2"
+    version: ">=11.5.1"
   - name: community.aws
-    version: ">=10.1.1"
+    version: ">=11.2.2"
   - name: google.cloud
-    version: ">=1.13.0"
+    version: ">=1.15.0"
   - name: azure.azcollection
     version: ">=4.0.0"
   - name: community.digitalocean # TODO: replace with digitalocean.cloud
     version: ">=1.27.0" # EOL
   - name: hetzner.hcloud
-    version: ">=6.10.0"
+    version: ">=6.12.0"
   - name: community.postgresql
     version: ">=4.2.0"
   - name: community.docker
-    version: ">=5.2.1"
+    version: ">=5.4.0"
   - name: community.general
-    version: ">=12.6.2"
+    version: ">=13.5.1"
+  - name: community.crypto
+    version: ">=3.5.1"
   - name: ansible.posix
-    version: ">=2.2.0"
+    version: ">=2.2.2"
   - name: ansible.utils
-    version: ">=6.0.3"
+    version: ">=6.1.1"

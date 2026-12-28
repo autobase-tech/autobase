@@ -10,14 +10,15 @@
           - (pgbackrest_install | default(false) | bool) != (wal_g_install | default(false) | bool)
         fail_msg: "Set exactly one of 'pgbackrest_install' or 'wal_g_install' to true."
   tasks:
+    # Use include_role so that cloud collections are not required when a cloud provider is not specified.
     - block:
         - name: Install cloud provider dependencies
-          ansible.builtin.import_role:
+          ansible.builtin.include_role:
             name: vitabaks.autobase.cloud_resources
             tasks_from: dependencies
 
         - name: Provision cloud backup storage
-          ansible.builtin.import_role:
+          ansible.builtin.include_role:
             name: vitabaks.autobase.cloud_resources
             tasks_from: backup_storage
       when:

@@ -25,8 +25,20 @@ You can also include it in a `requirements.yml` file and install it via `ansible
 ```yaml
 collections:
   - name: vitabaks.autobase
-    version: 2.11.0
+    version: 2.12.0
 ```
+
+#### Install from GitHub
+
+You can also install the collection and its dependencies from GitHub, without using Ansible Galaxy. Install the dependencies first, otherwise `ansible-galaxy` looks for them in Galaxy:
+
+```bash
+git clone https://github.com/autobase-tech/autobase.git
+ansible-galaxy collection install -r autobase/automation/requirements.git.yml
+ansible-galaxy collection install ./autobase/automation
+```
+
+`requirements.git.yml` contains exact versions and replaces other versions of these collections if they are already installed. To keep them, install into a separate directory (`-p <path>` in both commands) and set `ANSIBLE_COLLECTIONS_PATH=<path>` when running the playbooks.
 
 #### Use Autobase playbook
 
