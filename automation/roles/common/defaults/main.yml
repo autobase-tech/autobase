@@ -575,9 +575,6 @@ pgbouncer_default_pool_mode: "session"
 pgbouncer_admin_users: "{{ patroni_superuser_username }}" # comma-separated list of users, who are allowed to change settings
 pgbouncer_stats_users: "{{ patroni_superuser_username }}" # comma-separated list of users who are just allowed to use SHOW command
 pgbouncer_ignore_startup_parameters: "extra_float_digits,geqo,search_path"
-# Additional [pgbouncer] parameters not covered by dedicated variables, e.g. {server_login_retry: 2}
-# (default 15 s: after a failed server login during switchover PgBouncer refuses new clients for that long)
-pgbouncer_extra_params: {}
 pgbouncer_auth_type: "{{ postgresql_password_encryption_algorithm }}"
 pgbouncer_auth_user: true # or 'false' if you want to manage the list of users for authentication in the database via userlist.txt
 pgbouncer_auth_username: pgbouncer # user who can query the database via the user_search function
@@ -596,6 +593,8 @@ pgbouncer_server_tls_ciphers: "secure"
 pgbouncer_server_tls_key_file: "{{ tls_privatekey }}"
 pgbouncer_server_tls_cert_file: "{{ tls_cert }}"
 pgbouncer_server_tls_ca_file: "{{ tls_ca_cert }}"
+# Additional [pgbouncer] parameters not covered by dedicated variables, e.g. {server_login_retry: 2}
+pgbouncer_extra_params: {}
 
 pgbouncer_pools:
   - { name: "postgres", dbname: "postgres", pool_parameters: "" }
