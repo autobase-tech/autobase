@@ -15,23 +15,19 @@ COLLECTION_ROOT := $(CURDIR)/.ansible-lint-env
 COLLECTION_PATH := $(COLLECTION_ROOT)/ansible_collections/$(COLLECTION_NAMESPACE)/$(COLLECTION_NAME)
 
 .PHONY: prepare-collections
-prepare-collections: ## Prepare collection for ansible-lint
+prepare-collections: ## Prepare collection for ansible-lint and Molecule
 	mkdir -p $(dir $(COLLECTION_PATH))
 	ln -sfn $(COLLECTION_SRC) $(COLLECTION_PATH)
 
-# Collections from automation/galaxy.yml that the "ansible" package does not include, or includes in an older version.
-# Installed from GitHub so that ansible-lint does not depend on Ansible Galaxy.
-LINT_COLLECTIONS := \
-	git+https://github.com/ansible-collections/azure.git,v4.3.0 \
-	git+https://github.com/ansible-collections/community.digitalocean.git,1.27.0
-
-.PHONY: prepare-lint-collections
-prepare-lint-collections: prepare-collections ## Install collections missing from the "ansible" package
-	$(ACTIVATE_VENV) && \
-	ansible-galaxy collection install --no-deps -p $(COLLECTION_ROOT) $(LINT_COLLECTIONS)
+.PHONY: install-collections
+install-collections: prepare-collections ## Install collections from requirements.git.yml (skipped if the file has not changed)
+	cmp -s automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml || \
+	{ $(ACTIVATE_VENV) && \
+	ansible-galaxy collection install --force -r automation/requirements.git.yml -p $(COLLECTION_ROOT) && \
+	cp automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml; }
 
 .PHONY: linter-ansible-lint
-linter-ansible-lint: prepare-lint-collections ## Lint Ansible files using ansible-lint
+linter-ansible-lint: install-collections ## Lint Ansible files using ansible-lint
 	echo "ansible-lint #########################################################"
 	$(ACTIVATE_VENV) && \
 	ANSIBLE_COLLECTIONS_PATH=$(COLLECTION_ROOT) \

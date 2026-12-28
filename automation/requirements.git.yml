@@ -1,6 +1,6 @@
 ---
 # Pinned versions of the collections from requirements.yml, installed from GitHub without Ansible Galaxy.
-# Used to build the Docker image and run the Molecule tests.
+# Used to build the Docker image and run ansible-lint and the Molecule tests.
 # Keep all dependencies from galaxy.yml, and their dependencies, in this list: ansible-galaxy looks for the missing ones in Galaxy.
 collections:
   - name: https://github.com/ansible-collections/amazon.aws.git

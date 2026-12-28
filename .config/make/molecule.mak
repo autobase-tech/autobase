@@ -6,17 +6,10 @@ ACTIVATE_VENV = . .venv/bin/activate
 # Use the collection from the working tree and the other collections from requirements.git.yml.
 molecule-%: ANSIBLE_COLLECTIONS_PATH = $(COLLECTION_ROOT)
 
-molecule-test molecule-test-all molecule-test-scenario: prepare-molecule-collections
-molecule-converge molecule-converge-scenario molecule-reconverge: prepare-molecule-collections
+molecule-test molecule-test-all molecule-test-scenario: install-collections
+molecule-converge molecule-converge-scenario molecule-reconverge: install-collections
 molecule-destroy molecule-destroy-all molecule-destroy-scenario: prepare-collections
 molecule-verify: prepare-collections
-
-.PHONY: prepare-molecule-collections
-prepare-molecule-collections: prepare-collections ## Install collections from requirements.git.yml (skipped if the file has not changed)
-	cmp -s automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml || \
-	{ $(ACTIVATE_VENV) && \
-	ansible-galaxy collection install --force -r automation/requirements.git.yml -p $(COLLECTION_ROOT) && \
-	cp automation/requirements.git.yml $(COLLECTION_ROOT)/requirements.git.yml; }
 
 .PHONY: molecule-test
 molecule-test: ## Run test sequence for default scenario
