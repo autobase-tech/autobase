@@ -205,6 +205,12 @@ postgresql:
 {% endif %}
   data_dir: {{ postgresql_data_dir }}
   bin_dir: {{ postgresql_bin_dir }}
+{% if patroni_postgresql_bin_name is defined and patroni_postgresql_bin_name | length > 0 %}
+  bin_name:
+{% for name, binary in patroni_postgresql_bin_name.items() %}
+    {{ name }}: {{ binary }}
+{% endfor %}
+{% endif %}
   config_dir: {{ postgresql_conf_dir }}
   pgpass: {{ postgresql_home_dir }}/.pgpass_patroni
   authentication:
