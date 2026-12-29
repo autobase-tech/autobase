@@ -1,4 +1,9 @@
 ---
+# The SELinux bindings (python3-libselinux, python3-policycoreutils) are built only for the system Python.
+# On RHEL 9 Ansible discovers python3.12 instead once the Patroni package has installed it, and the
+# sefcontext, seport and selinux_permissive modules do not switch to another interpreter themselves.
+selinux_python_interpreter: /usr/libexec/platform-python
+
 # semanage rejects a path that the policy defines as an alias: /run is an alias of
 # /var/run before RHEL 10, and /var/run is an alias of /run since RHEL 10.
 selinux_run_prefix: "{{ '/run/' if ansible_distribution_major_version | int >= 10 else '/var/run/' }}"

@@ -254,6 +254,8 @@
       loop_control:
         label: "{{ item.option }}={{ item.value }}"
       when: "'autobase_pgbackrest' in selinux_policy_modules"
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
   when:
     - ansible_os_family == "RedHat"
     - ansible_selinux.status is defined

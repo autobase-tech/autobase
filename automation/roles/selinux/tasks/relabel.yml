@@ -29,6 +29,8 @@
         done
       register: selinux_relabel_result
       changed_when: selinux_relabel_result.stdout | length > 0
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
   when:
     - ansible_os_family == "RedHat"
     - ansible_selinux.status is defined

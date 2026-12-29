@@ -23,6 +23,8 @@
       when:
         - selinux_confine_services | bool
         - selinux_postgresql_bin_dir is not match('/usr/pgsql-[0-9.]+/bin/?$')
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
   when:
     - ansible_os_family == "RedHat"
     - ansible_selinux.status is defined
