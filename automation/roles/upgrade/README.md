@@ -2,6 +2,7 @@
 
 Autobase supports in-place and blue-green upgrades for single-node and multi-node Patroni clusters.
 The examples upgrade PostgreSQL 18 to 19.
+For optional release-specific repairs, see [Extension maintenance](../extension_maintenance/README.md).
 
 | Method | Playbook | Purpose |
 | --- | --- | --- |

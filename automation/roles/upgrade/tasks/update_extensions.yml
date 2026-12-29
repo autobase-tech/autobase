@@ -1,4 +1,13 @@
 ---
+- name: Apply release-specific extension maintenance before generic updates
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.extension_maintenance
+  vars:
+    maintenance_bindir: "{{ pg_new_bindir }}"
+  when:
+    - postgresql_extension_maintenance_rules | default([]) | length > 0
+    - inventory_hostname in groups['primary']
+
 - name: "Get list of installed PostgreSQL extensions (database: {{ pg_target_dbname | default('') }})"
   ansible.builtin.command: >
     {{ psql_command }} -d {{ pg_target_dbname }} -tAXc "select extname from pg_catalog.pg_extension"

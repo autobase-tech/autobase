@@ -7,7 +7,7 @@
   delay: 5
   retries: 3
   changed_when: false
-  ignore_errors: true # show the error and continue the playbook execution
+  ignore_errors: "{{ postgresql_extension_maintenance_rules | default([]) | length == 0 }}"
   vars:
     psql_command: "{{ pg_new_bindir }}/psql -h {{ postgresql_login_host }} -p {{ postgresql_port }} -U {{ patroni_superuser_username }}"
   environment:

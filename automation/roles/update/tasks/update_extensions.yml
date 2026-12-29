@@ -1,4 +1,13 @@
 ---
+- name: Apply release-specific extension maintenance before generic updates
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.extension_maintenance
+  vars:
+    maintenance_bindir: "{{ postgresql_bin_dir }}"
+  when:
+    - postgresql_extension_maintenance_rules | default([]) | length > 0
+    - patroni_leader_result.status | default(0) == 200
+
 - name: Get a list of old PostgreSQL extensions
   ansible.builtin.command: >-
     {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}

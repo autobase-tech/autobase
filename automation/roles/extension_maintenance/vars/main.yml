@@ -1,0 +1,21 @@
+---
+# First fixed patch per branch. Rules are shipped with the collection.
+_maintenance_rules:
+  "postgis:6173":
+    extension: postgis
+    first_fixed: {"3.5": 8, "3.6": 5, "3.7": 1}
+    template: postgis_6173.sql.j2
+
+_maintenance_psql:
+  - "{{ maintenance_bindir }}/psql"
+  - -XqAtw
+  - -v
+  - ON_ERROR_STOP=1
+  - -h
+  - "{{ hostvars[maintenance_node | default(inventory_hostname)].postgresql_login_host | default(postgresql_login_host) }}"
+  - -p
+  - "{{ hostvars[maintenance_node | default(inventory_hostname)].postgresql_port | default(postgresql_port) | string }}"
+  - -U
+  - "{{ patroni_superuser_username }}"
+  - -f
+  - "-"

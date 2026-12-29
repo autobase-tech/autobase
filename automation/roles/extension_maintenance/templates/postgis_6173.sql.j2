@@ -1,0 +1,201 @@
+-- NEWS #6173. A backend that loaded the old library can write stale keys
+-- even after ALTER EXTENSION and REINDEX. Require an externally drained DB.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL search_path = pg_catalog, public, pg_temp;
+SET LOCAL lock_timeout = '5s';
+
+DO $maintenance$
+DECLARE
+    obj record;
+    ix regclass;
+    expr text;
+    probe text;
+    plan jsonb;
+    hits tid[];
+    expected tid[];
+    needs_repair boolean;
+    verified boolean;
+    cluster_id_value bigint := (SELECT system_identifier FROM pg_control_system());
+    db_oid oid := (SELECT oid FROM pg_database WHERE datname = current_database());
+    owner_id oid := current_user::regrole;
+    rebuilt boolean;
+    changed boolean := false;
+    objects jsonb := '[]';
+BEGIN
+    IF pg_is_in_recovery() <> {{ replica | bool | lower }} THEN
+        RAISE EXCEPTION 'Cluster role changed during extension maintenance';
+    END IF;
+    IF EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
+               AND backend_type = 'client backend' AND pid <> pg_backend_pid()) THEN
+        RAISE EXCEPTION 'Drain connections to % on every member and retry', current_database();
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname
+        WHERE e.extname = 'postgis' AND e.extnamespace = 'public'::regnamespace
+          AND e.extversion = '{{ versions.target if phase == "verify" else versions.source }}'
+          AND a.default_version = '{{ versions.target }}'
+    ) OR public.postgis_lib_version() IS DISTINCT FROM '{{ versions.target }}' THEN
+        RAISE EXCEPTION 'Check PostGIS schema, installed files and rolling restart on %', current_database();
+    END IF;
+{% if phase == "apply" and versions.source != versions.target %}
+    ALTER EXTENSION postgis UPDATE TO '{{ versions.target }}';
+    changed := true;
+{% endif %}
+{% if phase != "plan" %}
+    IF public.postgis_lib_version() IS DISTINCT FROM '{{ versions.target }}'
+       OR split_part(public.postgis_scripts_installed(), ' ', 1) IS DISTINCT FROM '{{ versions.target }}' THEN
+        RAISE EXCEPTION 'PostGIS library and scripts are not both at the target version';
+    END IF;
+{% endif %}
+
+    FOR obj IN
+        SELECT i.indexrelid, i.indrelid, i.indnkeyatts, i.indpred, i.indisvalid,
+               tbl.relkind, am.amname, op.opcname, a.attname, a.atttypmod,
+               pg_get_expr(i.indexprs, i.indrelid) AS expression
+          FROM pg_index i
+          JOIN pg_class tbl ON tbl.oid = i.indrelid
+          CROSS JOIN LATERAL unnest(i.indclass) k(opid)
+          JOIN pg_opclass op ON op.oid = k.opid
+          JOIN pg_am am ON am.oid = op.opcmethod
+          LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+         WHERE op.opcintype = 'public.geography'::regtype
+           AND am.amname IN ('gist', 'spgist', 'brin')
+           AND tbl.relpersistence <> 't'
+         ORDER BY i.indexrelid
+    LOOP
+        ix := obj.indexrelid::regclass;
+        IF obj.amname <> 'gist' OR obj.opcname <> 'gist_geography_ops'
+           OR obj.indnkeyatts <> 1 OR obj.indpred IS NOT NULL OR obj.relkind <> 'r'
+           OR NOT obj.indisvalid THEN
+            RAISE EXCEPTION 'Review unsupported geography index % before applying PostGIS #6173', ix;
+        END IF;
+
+        -- Only stored points and direct geometry casts. Never execute an
+        -- arbitrary expression retrieved from the system catalog as superuser.
+        IF obj.attname IS NOT NULL THEN
+            IF public.postgis_typmod_type(obj.atttypmod) <> 'Point' THEN
+                RAISE EXCEPTION 'Review stored geography for % and rewrite affected values before REINDEX', ix;
+            END IF;
+            expr := format('%I', obj.attname);
+        ELSE
+            SELECT format('(%I)::public.geography', attname) INTO STRICT expr
+              FROM pg_attribute
+             WHERE attrelid = obj.indrelid AND atttypid = 'public.geometry'::regtype
+               AND NOT attisdropped AND obj.expression = format('(%I)::geography', attname);
+        END IF;
+
+{% if phase != "plan" %}
+        -- The receipt is replicated in the same transaction as the repair.
+        -- Only the maintenance role can own or access this namespace.
+        IF to_regnamespace('autobase_maintenance') IS NULL THEN
+{% if phase == "apply" %}
+            CREATE SCHEMA autobase_maintenance;
+{% else %}
+            RAISE EXCEPTION 'Replication has not replayed the maintenance schema';
+{% endif %}
+        END IF;
+        IF NOT EXISTS (SELECT FROM pg_namespace WHERE nspname = 'autobase_maintenance'
+                       AND nspowner = owner_id
+                       AND NOT EXISTS (SELECT FROM aclexplode(nspacl) WHERE grantee <> owner_id)) THEN
+            RAISE EXCEPTION 'Expected a private maintenance schema owned by %', current_user;
+        END IF;
+{% if phase == "apply" %}
+        IF to_regclass('autobase_maintenance.index_repairs') IS NULL THEN
+            CREATE TABLE autobase_maintenance.index_repairs (
+                fix text NOT NULL, cluster_id bigint NOT NULL, database_oid oid NOT NULL,
+                table_oid oid NOT NULL, index_oid oid NOT NULL, filenode oid NOT NULL,
+                definition text NOT NULL, verified_at timestamptz NOT NULL,
+                PRIMARY KEY (fix, index_oid)
+            );
+        END IF;
+{% endif %}
+        IF NOT EXISTS (SELECT FROM pg_class WHERE oid = to_regclass('autobase_maintenance.index_repairs')
+                       AND relowner = owner_id AND relkind = 'r' AND relpersistence = 'p'
+                       AND NOT EXISTS (SELECT FROM aclexplode(relacl) WHERE grantee <> owner_id)) THEN
+            RAISE EXCEPTION 'Missing or untrusted extension maintenance receipt table';
+        END IF;
+        SELECT EXISTS (
+            SELECT FROM autobase_maintenance.index_repairs r
+             WHERE r.fix = 'postgis:6173' AND r.cluster_id = cluster_id_value
+               AND r.database_oid = db_oid AND r.table_oid = obj.indrelid
+               AND r.index_oid = ix AND r.filenode = pg_relation_filenode(ix)
+               AND r.definition = pg_get_indexdef(ix)
+        ) INTO verified;
+{% if phase == "verify" %}
+        IF NOT verified THEN
+            RAISE EXCEPTION 'Missing repair receipt on replica for %', ix;
+        END IF;
+{% endif %}
+        -- Compare the same predicate under one snapshot. Confirm that EXPLAIN
+        -- actually used this index before accepting the result.
+        probe := format(
+            'SELECT array_agg(ctid ORDER BY ctid) FROM ONLY %s WHERE '
+            '%s && ''POINT(180 0)''::public.geography OR %s && ''POINT(-180 0)''::public.geography OR '
+            '%s && ''POINT(0 90)''::public.geography OR %s && ''POINT(0 -90)''::public.geography',
+            obj.indrelid::regclass, expr, expr, expr, expr);
+        needs_repair := false;
+{% if phase == "apply" %}
+        IF NOT verified OR {{ (action_required == "repair") | lower }} THEN
+            EXECUTE format('SELECT EXISTS (SELECT FROM ONLY %s)', obj.indrelid::regclass) INTO needs_repair;
+        END IF;
+{% endif %}
+        rebuilt := false;
+        LOOP
+            IF needs_repair THEN
+{% if phase == "apply" %}
+                EXECUTE format('REINDEX INDEX %s', ix);
+                changed := true;
+                rebuilt := true;
+{% else %}
+                RAISE EXCEPTION 'Standby still disagrees for %', ix;
+{% endif %}
+            END IF;
+            SET LOCAL enable_seqscan = off;
+            SET LOCAL enable_indexscan = on;
+            SET LOCAL enable_bitmapscan = on;
+            EXECUTE 'EXPLAIN (FORMAT JSON) ' || probe INTO plan;
+            IF NOT jsonb_path_exists(plan, '$.**."Index Name" ? (@ == $n)',
+                jsonb_build_object('n', (SELECT relname FROM pg_class WHERE oid = ix))) THEN
+                RAISE EXCEPTION 'Could not verify an index scan on %', ix;
+            END IF;
+            EXECUTE probe INTO hits;
+            SET LOCAL enable_seqscan = on;
+            SET LOCAL enable_indexscan = off;
+            SET LOCAL enable_bitmapscan = off;
+            EXECUTE probe INTO expected;
+            EXIT WHEN hits IS NOT DISTINCT FROM expected;
+            IF rebuilt THEN
+                RAISE EXCEPTION 'PostGIS boundary mismatch after rebuilding %', ix;
+            END IF;
+            needs_repair := true;
+        END LOOP;
+{% if phase == "apply" %}
+        IF rebuilt OR NOT verified THEN
+            INSERT INTO autobase_maintenance.index_repairs
+            VALUES ('postgis:6173', cluster_id_value, db_oid, obj.indrelid, ix,
+                    pg_relation_filenode(ix), pg_get_indexdef(ix), clock_timestamp())
+            ON CONFLICT (fix, index_oid) DO UPDATE SET
+              cluster_id = excluded.cluster_id, database_oid = excluded.database_oid,
+              table_oid = excluded.table_oid, filenode = excluded.filenode,
+              definition = excluded.definition, verified_at = excluded.verified_at;
+            changed := true;
+        END IF;
+{% endif %}
+{% endif %}
+        objects := objects || jsonb_build_object('index', ix::text, 'oid', ix::oid,
+                                                'filenode', pg_relation_filenode(ix));
+    END LOOP;
+    PERFORM set_config('autobase.objects', jsonb_build_object(
+        'cluster', cluster_id_value::text,
+        'database', current_database(), 'objects', objects)::text, true);
+    PERFORM set_config('autobase.maintenance', CASE WHEN changed THEN 'repaired' ELSE 'verified' END, true);
+END
+$maintenance$;
+SELECT current_setting('autobase.maintenance');
+SELECT current_setting('autobase.objects');
+COMMIT;
+{% if phase == "apply" %}
+SELECT json_build_object('cluster', system_identifier::text, 'lsn', pg_current_wal_insert_lsn())
+  FROM pg_control_system();
+{% endif %}

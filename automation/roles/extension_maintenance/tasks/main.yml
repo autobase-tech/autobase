@@ -1,0 +1,36 @@
+---
+- name: Validate opt-in rules and physical cluster scope
+  ansible.builtin.assert:
+    that:
+      - postgresql_extension_maintenance_rules is sequence
+      - postgresql_extension_maintenance_rules is not string
+      - postgresql_extension_maintenance_rules | difference(_maintenance_rules.keys() | list) | length == 0
+      - inventory_hostname in patroni_shard_hosts
+      - patroni_shard_hosts | difference(ansible_play_hosts) | length == 0
+    fail_msg: "Use a supported rule and include every member of the physical cluster."
+
+- name: Inspect installed and packaged extension versions before ALTER EXTENSION
+  ansible.builtin.command:
+    argv: "{{ _maintenance_psql }}"
+    stdin: |
+      SELECT coalesce(json_object_agg(e.extname, json_build_object(
+               'source', e.extversion, 'target', a.default_version)), '{}')
+        FROM pg_catalog.pg_extension e
+        LEFT JOIN pg_catalog.pg_available_extensions a ON a.name = e.extname;
+  environment:
+    PGPASSFILE: "{{ _postgresql_cli_passfile_path }}"
+    PGDATABASE: "{{ pg_target_dbname }}"
+  register: _maintenance_versions
+  check_mode: false
+  changed_when: false
+
+- name: Process installed extensions with explicit maintenance rules
+  ansible.builtin.include_tasks: rule.yml
+  loop: "{{ postgresql_extension_maintenance_rules | unique }}"
+  loop_control:
+    loop_var: maintenance_fix
+  vars:
+    rule: "{{ _maintenance_rules[maintenance_fix] }}"
+    versions: "{{ (_maintenance_versions.stdout | from_json)[rule.extension] }}"
+    action_required: "{{ versions.source | vitabaks.autobase.extension_fix_action(versions.target, rule.first_fixed) }}"
+  when: rule.extension in (_maintenance_versions.stdout | from_json)

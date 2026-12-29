@@ -1,0 +1,94 @@
+---
+- name: "Maintain {{ maintenance_fix }} in {{ pg_target_dbname }}"
+  environment:
+    PGPASSFILE: "{{ hostvars[maintenance_node]._postgresql_cli_passfile_path | default(_postgresql_cli_passfile_path) }}"
+    PGDATABASE: "{{ pg_target_dbname }}"
+  vars:
+    maintenance_node: "{{ inventory_hostname }}"
+    manifest: "{{ _maintenance_plan.results[0].stdout_lines[1] | from_json }}"
+    peers: "{{ patroni_shard_hosts | difference([inventory_hostname]) }}"
+  block:
+    - name: Check both release branches before rendering a database command
+      ansible.builtin.assert:
+        that: action_required in ['repair', 'verify']
+
+    - name: Inspect the planned objects on each member after the rolling restart
+      ansible.builtin.command:
+        argv: "{{ _maintenance_psql }}"
+        stdin: "{{ lookup('ansible.builtin.template', rule.template) }}"
+      vars:
+        maintenance_node: "{{ member }}"
+        phase: plan
+        replica: "{{ member != inventory_hostname }}"
+      delegate_to: "{{ member }}"
+      loop: "{{ [inventory_hostname] + peers }}"
+      loop_control:
+        loop_var: member
+      register: _maintenance_plan
+      check_mode: false
+      changed_when: false
+
+    - name: Record pending objects and lock impact before updating extension metadata
+      ansible.builtin.debug:
+        msg: >-
+          {{ pg_target_dbname }} {{ maintenance_fix }} {{ versions.source }} -> {{ versions.target }}:
+          {{ action_required }} {{ manifest.objects }}.
+          REINDEX blocks writes. Keep clients drained until verification succeeds.
+
+    - name: Confirm the database and physical index identities on all members
+      ansible.builtin.assert:
+        that:
+          - manifest.database == pg_target_dbname
+          - _maintenance_plan.results | map(attribute='stdout') | unique | length == 1
+
+    - name: Apply and verify the fix atomically on the writable primary
+      ansible.builtin.command:
+        argv: "{{ _maintenance_psql }}"
+        stdin: "{{ lookup('ansible.builtin.template', rule.template) }}"
+      vars:
+        phase: apply
+        replica: false
+      register: _maintenance_apply
+      changed_when: "'repaired' in _maintenance_apply.stdout_lines"
+      when: not ansible_check_mode
+
+    - name: Wait for each physical standby to replay the primary commit
+      ansible.builtin.command:
+        argv: "{{ _maintenance_psql }}"
+        stdin: |
+          SELECT pg_is_in_recovery() AND system_identifier::text = '{{ checkpoint.cluster }}'
+                 AND pg_last_wal_replay_lsn() >= '{{ checkpoint.lsn }}'::pg_lsn
+            FROM pg_catalog.pg_control_system();
+      vars:
+        maintenance_node: "{{ peer }}"
+        checkpoint: "{{ _maintenance_apply.stdout_lines[-1] | from_json }}"
+      delegate_to: "{{ peer }}"
+      loop: "{{ peers }}"
+      loop_control:
+        loop_var: peer
+      register: _maintenance_replay
+      until: _maintenance_replay.stdout == 't'
+      retries: 30
+      delay: 2
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Verify the repaired objects in a fresh standby session
+      ansible.builtin.command:
+        argv: "{{ _maintenance_psql }}"
+        stdin: "{{ lookup('ansible.builtin.template', rule.template) }}"
+      vars:
+        maintenance_node: "{{ peer }}"
+        phase: verify
+        replica: true
+      delegate_to: "{{ peer }}"
+      loop: "{{ peers }}"
+      loop_control:
+        loop_var: peer
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Report object identities after the primary and all physical replicas passed
+      ansible.builtin.debug:
+        msg: "{{ _maintenance_apply.stdout_lines[1] | from_json }}"
+      when: not ansible_check_mode
