@@ -14,6 +14,15 @@
   environment:
     no_proxy: "{{ patroni_bind_address | default(bind_address, true) }}"
 
+- name: Require exactly one primary per shard for extension maintenance
+  ansible.builtin.assert:
+    that:
+      - patroni_shard_hosts | difference(ansible_play_hosts) | length == 0
+      - >-
+        patroni_shard_hosts | map('extract', hostvars)
+        | selectattr('patroni_leader_result.status', 'equalto', 200) | list | length == 1
+  when: postgresql_extension_maintenance_rules | default([]) | length > 0
+
 - name: Get a list of databases
   ansible.builtin.command: >-
     {{ postgresql_bin_dir }}/psql -h {{ postgresql_login_host }}

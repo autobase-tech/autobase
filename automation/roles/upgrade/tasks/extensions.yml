@@ -1,4 +1,11 @@
 ---
+- name: Require exactly one primary per shard for extension maintenance
+  ansible.builtin.assert:
+    that:
+      - patroni_shard_hosts | difference(ansible_play_hosts) | length == 0
+      - patroni_shard_hosts | intersect(groups['primary']) | length == 1
+  when: postgresql_extension_maintenance_rules | default([]) | length > 0
+
 - name: Get a list of databases
   ansible.builtin.command: >
     {{ psql_command }} -d postgres -tAXc "select datname from pg_catalog.pg_database where datname <> 'template0'"

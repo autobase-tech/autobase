@@ -21,6 +21,9 @@ DECLARE
     rebuilt boolean;
     changed boolean := false;
     objects jsonb := '[]';
+{% if phase == "apply" %}
+    planned jsonb := convert_from(decode('{{ manifest | to_json | b64encode }}', 'base64'), 'UTF8')::jsonb;
+{% endif %}
 BEGIN
     IF pg_is_in_recovery() <> {{ replica | bool | lower }} THEN
         RAISE EXCEPTION 'Cluster role changed during extension maintenance';
@@ -49,9 +52,14 @@ BEGIN
     END IF;
 {% endif %}
 
+{% if phase == "apply" %}
+    IF planned->>'cluster' <> cluster_id_value::text OR planned->>'database' <> current_database() THEN
+        RAISE EXCEPTION 'Maintenance target changed after planning';
+    END IF;
+{% endif %}
     FOR obj IN
         SELECT i.indexrelid, i.indrelid, i.indnkeyatts, i.indpred, i.indisvalid,
-               tbl.relkind, am.amname, op.opcname, a.attname, a.atttypmod,
+               tbl.relkind, tbl.relpersistence, am.amname, op.opcname, a.attname, a.atttypmod,
                pg_get_expr(i.indexprs, i.indrelid) AS expression
           FROM pg_index i
           JOIN pg_class tbl ON tbl.oid = i.indrelid
@@ -65,9 +73,15 @@ BEGIN
          ORDER BY i.indexrelid
     LOOP
         ix := obj.indexrelid::regclass;
+{% if phase == "apply" %}
+        IF planned->'objects'->jsonb_array_length(objects) IS DISTINCT FROM
+           jsonb_build_object('index', ix::text, 'oid', ix::oid, 'filenode', pg_relation_filenode(ix)) THEN
+            RAISE EXCEPTION 'Index % changed after planning', ix;
+        END IF;
+{% endif %}
         IF obj.amname <> 'gist' OR obj.opcname <> 'gist_geography_ops'
            OR obj.indnkeyatts <> 1 OR obj.indpred IS NOT NULL OR obj.relkind <> 'r'
-           OR NOT obj.indisvalid THEN
+           OR obj.relpersistence <> 'p' OR NOT obj.indisvalid THEN
             RAISE EXCEPTION 'Review unsupported geography index % before applying PostGIS #6173', ix;
         END IF;
 
@@ -131,8 +145,8 @@ BEGIN
         -- actually used this index before accepting the result.
         probe := format(
             'SELECT array_agg(ctid ORDER BY ctid) FROM ONLY %s WHERE '
-            '%s && ''POINT(180 0)''::public.geography OR %s && ''POINT(-180 0)''::public.geography OR '
-            '%s && ''POINT(0 90)''::public.geography OR %s && ''POINT(0 -90)''::public.geography',
+            'public.ST_DWithin(%s, ''POINT(180 0)''::public.geography, 0) OR public.ST_DWithin(%s, ''POINT(-180 0)''::public.geography, 0) OR '
+            'public.ST_DWithin(%s, ''POINT(0 90)''::public.geography, 0) OR public.ST_DWithin(%s, ''POINT(0 -90)''::public.geography, 0)',
             obj.indrelid::regclass, expr, expr, expr, expr);
         needs_repair := false;
 {% if phase == "apply" %}
@@ -186,6 +200,11 @@ BEGIN
         objects := objects || jsonb_build_object('index', ix::text, 'oid', ix::oid,
                                                 'filenode', pg_relation_filenode(ix));
     END LOOP;
+{% if phase == "apply" %}
+    IF jsonb_array_length(planned->'objects') <> jsonb_array_length(objects) THEN
+        RAISE EXCEPTION 'Index disappeared after planning';
+    END IF;
+{% endif %}
     PERFORM set_config('autobase.objects', jsonb_build_object(
         'cluster', cluster_id_value::text,
         'database', current_database(), 'objects', objects)::text, true);

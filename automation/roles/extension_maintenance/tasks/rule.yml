@@ -85,6 +85,10 @@
       loop: "{{ peers }}"
       loop_control:
         loop_var: peer
+      register: _maintenance_verify
+      failed_when: >-
+        _maintenance_verify.rc != 0 or
+        _maintenance_verify.stdout_lines[1] | from_json != _maintenance_apply.stdout_lines[1] | from_json
       changed_when: false
       when: not ansible_check_mode
 

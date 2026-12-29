@@ -9,14 +9,26 @@ update_extensions: true
 postgresql_extension_maintenance_rules: ["postgis:6173"]
 ```
 
+## Refresh sessions during the rolling update
+
 Before the rollout, stop application access to the affected databases and
 prevent reconnects, including through pools. Keep traffic off until every
 check passes. The role rejects other client backends in the target database
 on every shard member. It neither manages external traffic nor kills sessions.
 For a binary-only extension rollout, use the existing `update_pgcluster`
 playbook with `target: postgres` and set `postgresql_packages` to the required
-extension packages for the installed PostgreSQL major version on all members. A switchover by itself cannot refresh every backend. The role
-opens fresh connections and does not request another restart.
+extension packages for the installed PostgreSQL major version on all members.
+This reuses the replica updates, Patroni switchover and former primary update
+to retire sessions holding the old library. A switchover alone cannot refresh
+every backend. The maintenance role opens fresh connections and requests no
+additional restart. A PostgreSQL version change is unnecessary.
+
+## Decide whether to rebuild indexes
+
+Restarting PostgreSQL leaves existing index keys intact. Select a rule based
+on the extension release notes. The role checks the installed and packaged
+versions, affected objects and repair receipts independently of the rollout.
+A PostgreSQL update alone does not establish a need to rebuild indexes.
 
 ## PostGIS 6173
 
@@ -26,15 +38,15 @@ are 3.5.8, 3.6.5 and 3.7.1. Unknown branches, prerelease versions, downgrades an
 unfixed targets stop for review. The rule requires PostgreSQL 12 or later and
 PostGIS installed in a trusted `public` schema. It supports single-key GiST
 indexes on stored geography points and direct geometry-to-geography casts on
-ordinary tables. Review other expressions, stored non-points, partial or
-partitioned indexes, SP-GiST and BRIN separately. Unsupported cases stop before
+permanent ordinary tables. Review other expressions, stored non-points, partial or
+partitioned indexes, unlogged tables, SP-GiST and BRIN separately. Unsupported cases stop before
 the extension update. The rule never rewrites application data.
 
 The plan logs each index before changes. Budget for blocking `REINDEX` and
 per-index table scans. The primary uses one transaction per database for the
 extension update, repairs, verification and receipts. A lock wait exceeding
-five seconds aborts this transaction. The role compares index and sequential scans at
-both poles and the equatorial antimeridian. These probes supplement the
+five seconds aborts this transaction. The role compares indexed and sequential zero-distance
+`ST_DWithin` queries at both poles and the equatorial antimeridian. These probes supplement the
 repair and do not prove that every key is correct.
 
 The only repair state is a private table, `autobase_maintenance.index_repairs`,
