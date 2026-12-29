@@ -80,8 +80,7 @@ jobs:
       - name: Select test matrix
         id: matrix
         env:
-          # TODO: temporary, run all scenarios to test PR #1776. Change back to 'random' before the merge.
-          SCENARIO: ${{ inputs.scenario || 'all' }}
+          SCENARIO: ${{ inputs.scenario || 'random' }}
         run: |
           python3 - <<'PY'
           import json
