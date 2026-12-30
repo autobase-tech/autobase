@@ -105,11 +105,13 @@
   when: add_balancer is defined and add_balancer|bool
   tags: keepalived_conf, keepalived
 
-- name: Selinux | Change the keepalived_t domain to permissive
+# The SELinux role removes the exception once the service policy is installed.
+- name: SELinux | allow permissive keepalived without service confinement
   community.general.selinux_permissive:
     name: keepalived_t
     permissive: true
-  when: ansible_selinux.status is defined and
-    ansible_selinux.status == 'enabled'
+  when:
+    - ansible_selinux.status | default('') == 'enabled'
+    - not selinux_confine_services | default(false) | bool
   ignore_errors: true # noqa ignore-errors
   tags: keepalived, keepalived_selinux

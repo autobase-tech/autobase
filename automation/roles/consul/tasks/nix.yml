@@ -299,6 +299,15 @@
     - not ansible_os_family == "Darwin"
     - consul_snapshot | bool
 
+- name: Apply SELinux file contexts to Consul
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+  vars:
+    selinux_relabel_paths: "{{ selinux_consul_paths }}"
+  when: ansible_os_family == "RedHat"
+  tags: selinux
+
 - block:
     - name: Start Consul
       ansible.builtin.service:

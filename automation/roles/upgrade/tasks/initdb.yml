@@ -37,6 +37,22 @@
     - pgdata_initialized.stat.exists is defined
     - pgdata_initialized.stat.exists
 
+# The selinux role has labelled only the paths of the old version. Do it while the directory is
+# empty and PostgreSQL is still running, not during the downtime.
+- name: Apply SELinux file contexts to the new PostgreSQL binaries and directories
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: contexts
+    apply:
+      become: true
+      become_user: root
+  vars:
+    selinux_postgresql_host: true
+    selinux_postgresql_data_dir: "{{ pg_new_datadir }}"
+    selinux_postgresql_wal_dir: "{{ pg_new_wal_dir | default('') }}"
+    selinux_postgresql_bin_dir: "{{ pg_new_bindir }}"
+  when: ansible_os_family == "RedHat"
+
 - name: Get the current install user
   ansible.builtin.command: >
     {{ psql_command }} -d postgres -tAXc "select rolname from pg_roles where oid = 10"

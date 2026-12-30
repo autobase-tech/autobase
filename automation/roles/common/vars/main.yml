@@ -9,3 +9,14 @@ netdata_pgbouncer_enabled: >-
   {{ netdata_install | bool and pgbouncer_install | bool and netdata_pgbouncer_collector | bool
      and netdata_pgbouncer_stats_user | default('', true) | length > 0
      and netdata_pgbouncer_stats_password | default('', true) | length > 0 }}
+
+# Only local POSIX storage has a repository directory on the database host. Cloud auto-configuration
+# sets repo1-type in pgbackrest_conf after the initial SELinux pass.
+pgbackrest_repo_local: >-
+  {{ pgbackrest_repo_host | default('') | length == 0
+     and not (pgbackrest_conf.global | default([], true) | selectattr('option', 'equalto', 'repo1-host')
+              | map(attribute='value') | select | list)
+     and (pgbackrest_conf.global | default([], true) | selectattr('option', 'equalto', 'repo1-type')
+          | map(attribute='value') | first | default(pgbackrest_repo_type) | lower) == 'posix'
+     and not (pgbackrest_auto_conf | default(true) | bool
+              and cloud_backup_provider | default(cloud_provider | default('')) | lower in ['aws', 'gcp', 'azure', 'digitalocean', 'hetzner']) }}

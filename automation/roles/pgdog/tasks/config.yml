@@ -45,6 +45,32 @@
   notify: "reload pgdog"
   tags: pgdog_conf, pgdog
 
+# PgDog does not create it, and does not start without it if two-phase commit is enabled.
+- name: Ensure two-phase commit WAL directory exists
+  ansible.builtin.file:
+    path: "{{ pgdog_general_parameters.two_phase_commit_wal_dir }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+  when: pgdog_general_parameters.two_phase_commit_wal_dir | default('', true) | length > 0
+  tags: pgdog_conf, pgdog
+
+- name: Apply SELinux file contexts to PgDog configuration, TLS and two-phase commit WAL files
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+    apply:
+      tags: pgdog_conf, pgdog, selinux
+  vars:
+    selinux_relabel_paths: >-
+      {{ ['/usr/local/bin/pgdog', pgdog_conf_dir]
+         + ([pgdog_tls_dir] if tls_cert_generate | default(false) | bool else [])
+         + ([pgdog_general_parameters.two_phase_commit_wal_dir]
+            if pgdog_general_parameters.two_phase_commit_wal_dir | default('', true) | length > 0 else []) }}
+  when: ansible_os_family == "RedHat"
+  tags: pgdog_conf, pgdog, selinux
+
 - name: Configure PgDog service discovery in Consul
   ansible.builtin.import_role:
     name: vitabaks.autobase.consul

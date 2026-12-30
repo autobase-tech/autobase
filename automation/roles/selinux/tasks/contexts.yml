@@ -1,0 +1,55 @@
+---
+# Label the PostgreSQL directories so that a confined PostgreSQL (postgresql_t) can use them.
+# The distribution policy already labels the default locations (/var/lib/pgsql, /var/log/postgresql);
+# custom ones such as /pgdata are default_t without these rules, and their parent directories too.
+- block:
+    - name: SELinux | label PostgreSQL data, log and WAL directories
+      ansible.builtin.import_tasks: postgresql.yml
+      vars:
+        selinux_postgresql_paths: >-
+          {{ [{'path': selinux_postgresql_data_dir, 'setype': 'postgresql_db_t'},
+              {'path': postgresql_log_dir, 'setype': 'postgresql_log_t'}]
+             + ([{'path': selinux_postgresql_wal_dir, 'setype': 'postgresql_db_t'}]
+                if selinux_postgresql_wal_dir | length > 0 else []) }}
+
+    # Without this type Patroni would start PostgreSQL in its own domain, where it cannot open
+    # its port. autobase_patroni.fc labels the PGDG paths (/usr/pgsql-<version>/bin).
+    - name: SELinux | add file context rules for the PostgreSQL server executables in a custom directory
+      community.general.sefcontext:
+        target: "{{ selinux_postgresql_bin_dir | regex_escape }}/(postgres|initdb|pg_ctl)"
+        ftype: f
+        setype: postgresql_exec_t
+        state: present
+      when:
+        - selinux_confine_services | bool
+        - selinux_postgresql_bin_dir is not match('/usr/pgsql-[0-9.]+/bin/?$')
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_selinux.status is defined
+    - ansible_selinux.status == "enabled"
+    - selinux_postgresql_host | bool
+  tags: selinux, selinux_contexts
+
+# Patroni installed by pip lands in /usr/local/bin as bin_t, and the TLS and pgBackRest directories
+# exist before the policy modules are loaded; file context rules apply only after a relabel.
+# That includes the pgBackRest lock directory (/tmp/pgbackrest unless lock-path is set).
+- name: SELinux | apply the file contexts to the Patroni, PostgreSQL, TLS and pgBackRest files
+  ansible.builtin.include_tasks: relabel.yml
+  vars:
+    # Avoid walking an unchanged local backup repository on every run.
+    selinux_check_label_first: >-
+      {{ selinux_pgbackrest_contexts.results | default([]) | rejectattr('changed')
+         | map(attribute='item') | selectattr('option', 'equalto', 'repo1-path') | map(attribute='value') | first | default('')
+         if 'selinux' not in ansible_run_tags else '' }}
+    selinux_relabel_paths: >-
+      {{ ['/usr/bin/patroni', '/usr/local/bin/patroni', patroni_log_dir]
+         + ['postgres', 'initdb', 'pg_ctl'] | map('regex_replace', '^', selinux_postgresql_bin_dir + '/') | list
+         + selinux_tls_dirs
+         + (['/usr/bin/pgbackrest', '/tmp/pgbackrest'] + (selinux_pgbackrest_paths | map(attribute='value') | list)
+            if pgbackrest_install | default(false) | bool else []) }}
+  when:
+    - ansible_os_family == "RedHat"
+    - selinux_postgresql_host | bool
+  tags: selinux, selinux_contexts

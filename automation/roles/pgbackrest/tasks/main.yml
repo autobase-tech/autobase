@@ -120,8 +120,7 @@
       loop: "{{ pgbackrest_conf.global | default([], true) }}"
       when:
         - item.option | default('') == 'repo1-path'
-        - pgbackrest_repo_type | lower == 'posix'
-        - pgbackrest_repo_host | length < 1
+        - pgbackrest_repo_local | bool
       loop_control:
         label: "{{ item.value }}"
 

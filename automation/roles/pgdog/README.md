@@ -159,7 +159,7 @@ Keep clocks synchronized and use the same generator settings on every router. Re
 Writes to tables replicated to every shard also count as cross-shard writes. Enable two-phase commit when these writes must commit as a single transaction. Other sessions can still see partial results while the shards commit. [PgDog consistency guarantees](https://docs.pgdog.dev/features/sharding/2pc/#consistency-guarantees)
 
 1. Set `two_phase_commit: true` in `pgdog_general_parameters`. For supported writes issued without `BEGIN`, also set `two_phase_commit_auto: true`. Verify that `SHOW max_prepared_transactions` returns a positive value on every shard after applying the configuration. This PostgreSQL setting takes effect after a restart. [Automatic 2PC](https://docs.pgdog.dev/features/sharding/2pc/#automatic-2pc)
-2. Set `pgdog_passthrough_auth: disabled` and list the application users, pools, and credentials in `pgdog_users` so the pools exist when PgDog starts. Set `two_phase_commit_wal_dir` in `pgdog_general_parameters` to a persistent local directory writable by `postgres` on each router. Restart PgDog and test recovery before using 2PC in production. [PgDog crash recovery](https://docs.pgdog.dev/features/sharding/2pc/crash-recovery/)
+2. Set `pgdog_passthrough_auth: disabled` and list the application users, pools, and credentials in `pgdog_users` so the pools exist when PgDog starts. Set `two_phase_commit_wal_dir` in `pgdog_general_parameters` to a directory on persistent local storage, for example `/var/lib/pgdog/wal`. Autobase creates it on each router, owned by `postgres` with mode `0700`. Restart PgDog and test recovery before using 2PC in production. [PgDog crash recovery](https://docs.pgdog.dev/features/sharding/2pc/crash-recovery/)
 
 ### Schema migrations
 
@@ -259,6 +259,11 @@ With `allow_change`, one client login attempt with an invalid password can resul
 ## Operations
 
 Autobase writes `users.toml` first, then runs `pgdog configcheck` before replacing `pgdog.toml`. Both files are in `pgdog_conf_dir`. The `pgdog` service logs to the systemd journal.
+
+On RHEL 10 compatible hosts with SELinux enabled, `selinux_confine_services: true` runs PgDog in `pgdog_t`.
+Autobase labels its binary, configuration, TLS and two-phase commit WAL files, assigns the configured listener ports, and allows
+backend connections to PostgreSQL and Consul TCP health checks. Existing processes enter the domain on their
+next restart; enable the policy with `config_pgcluster.yml`, then restart PgDog one node at a time.
 
 PgDog can reload most configuration changes while keeping client connections open. Restart the service after changing `pgdog_listen_addr`, `pgdog_listen_port`, `pgdog_workers`, `pgdog_openmetrics_port`, or `pgdog_openmetrics_namespace`.
 

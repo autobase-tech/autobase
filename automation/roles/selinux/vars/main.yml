@@ -1,0 +1,45 @@
+---
+# The SELinux bindings (python3-libselinux, python3-policycoreutils) are built only for the system Python.
+# On RHEL 9 Ansible discovers python3.12 instead once the Patroni package has installed it, and the
+# sefcontext, seport and selinux_permissive modules do not switch to another interpreter themselves.
+selinux_python_interpreter: /usr/libexec/platform-python
+
+# semanage rejects a path that the policy defines as an alias: /run is an alias of
+# /var/run before RHEL 10, and /var/run is an alias of /run since RHEL 10.
+selinux_run_prefix: "{{ '/run/' if ansible_distribution_major_version | int >= 10 else '/var/run/' }}"
+
+# Directories with the certificates that PostgreSQL, Patroni, vip-manager and the pooler read.
+selinux_tls_dirs: >-
+  {{ ([tls_dir]
+      + ([pgbouncer_tls_dir] if pgbouncer_install | default(false) | bool else [])
+      + ([pgdog_tls_dir] if pgdog_install | default(false) | bool else [])) | unique
+     if tls_cert_generate | default(false) | bool else [] }}
+
+# The upgrade role overrides them to label the new PostgreSQL version, also on the hosts of a
+# blue-green upgrade, which are in source_cluster and target_cluster instead of postgres_cluster.
+selinux_postgresql_host: "{{ inventory_hostname in groups['postgres_cluster'] | default([]) }}"
+selinux_postgresql_data_dir: "{{ postgresql_data_dir }}"
+selinux_postgresql_wal_dir: "{{ postgresql_wal_dir | default('') }}"
+selinux_postgresql_bin_dir: "{{ postgresql_bin_dir }}"
+
+selinux_pgbackrest_path_types:
+  log-path: pgbackrest_log_t
+  repo1-path: pgbackrest_var_lib_t
+  spool-path: pgbackrest_spool_t
+  lock-path: pgbackrest_tmp_t
+selinux_pgbackrest_paths: >-
+  {{ pgbackrest_conf.global | default([], true)
+     | selectattr('option', 'in', selinux_pgbackrest_path_types.keys() | list)
+     | rejectattr('option', 'in', [] if pgbackrest_repo_local else ['repo1-path']) | list
+     if pgbackrest_install | default(false) | bool else [] }}
+
+selinux_etcd_binary: "{{ etcd_bin_dir | regex_replace('/+$', '') }}/etcd"
+selinux_etcd_paths: ["{{ selinux_etcd_binary }}", "{{ etcd_data_dir }}"]
+selinux_consul_paths:
+  - "{{ consul_binary }}"
+  - /usr/bin/consul
+  - "{{ consul_config_path }}"
+  - "{{ consul_configd_path }}"
+  - "{{ consul_data_path }}"
+  - "{{ consul_log_path }}"
+  - "{{ consul_run_path }}"

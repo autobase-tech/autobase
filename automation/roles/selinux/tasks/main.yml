@@ -1,0 +1,77 @@
+---
+- block:
+    # The sefcontext and seport modules need the Python bindings; the packages role installs
+    # them too, but etcd and Consul are deployed before it runs. By default the role changes
+    # nothing on dedicated DCS and load balancer hosts, so they do not need the packages.
+    - name: SELinux | make sure the Python bindings are present
+      ansible.builtin.package:
+        name:
+          - python3-libselinux
+          - python3-policycoreutils
+        state: present
+      register: package_status
+      until: package_status is success
+      delay: 5
+      retries: 3
+      environment: "{{ proxy_env | default({}) }}"
+      when: selinux_postgresql_host | bool or selinux_confine_services | bool or selinux_state | default('') | length > 0
+
+    - name: SELinux | set mode to "{{ selinux_state }}"
+      ansible.posix.selinux:
+        policy: "{{ selinux_policy }}"
+        state: "{{ selinux_state }}"
+      register: selinux_mode_result
+      when: selinux_state | default('') | length > 0
+
+    # Switching from "disabled" needs a reboot and a full relabel; the role does not reboot.
+    - name: SELinux | warn that a reboot is required
+      ansible.builtin.debug:
+        msg: "SELinux mode '{{ selinux_state }}' is configured but takes effect only after a reboot of {{ inventory_hostname }}."
+      when: selinux_mode_result.reboot_required | default(false)
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_selinux.status is defined
+    - ansible_selinux.status == "enabled"
+  tags: selinux
+
+- name: SELinux | confine Patroni and PostgreSQL
+  ansible.builtin.import_tasks: policy.yml
+
+- name: SELinux | label the PostgreSQL directories
+  ansible.builtin.import_tasks: contexts.yml
+
+# config_pgcluster does not run the DCS or balancer installation roles. Apply
+# their rules to existing files before removing any permissive exceptions.
+- block:
+    - name: SELinux | relabel existing DCS and load balancer files
+      ansible.builtin.include_tasks: relabel.yml
+      vars:
+        selinux_relabel_paths: >-
+          {{ (selinux_etcd_paths if 'autobase_etcd' in selinux_policy_modules else [])
+             + (selinux_consul_paths if 'autobase_consul' in selinux_policy_modules else [])
+             + (['/etc/haproxy'] if 'autobase_haproxy' in selinux_policy_modules else [])
+             + (['/usr/local/bin/confd', '/etc/confd'] if 'autobase_confd' in selinux_policy_modules else []) }}
+      when: selinux_configure_existing | default(false) | bool or 'selinux' in ansible_run_tags
+
+    - name: SELinux | enable HAProxy backend connections
+      ansible.posix.seboolean:
+        name: haproxy_connect_any
+        state: true
+        persistent: true
+      when: "'autobase_haproxy' in selinux_policy_modules"
+
+    - name: SELinux | remove permissive exceptions for confined load balancers
+      community.general.selinux_permissive:
+        name: "{{ item }}_t"
+        permissive: false
+      loop: [haproxy, keepalived]
+      when: "('autobase_' ~ item) in selinux_policy_modules"
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
+  when:
+    - ansible_os_family == 'RedHat'
+    - ansible_selinux.status | default('') == 'enabled'
+    - selinux_confine_services | bool
+  tags: selinux

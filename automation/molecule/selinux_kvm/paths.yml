@@ -1,0 +1,33 @@
+---
+# Evaluate the role variables on the controller. No SELinux tools or VMs required.
+- name: Check which pgBackRest paths belong to the database host
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../../roles/selinux/vars/main.yml
+  roles:
+    - role: vitabaks.autobase.common
+  tasks:
+    - name: Keep local working directories and only local POSIX repositories
+      ansible.builtin.assert:
+        that:
+          - pgbackrest_repo_local == item.local
+          - selinux_pgbackrest_paths | map(attribute='option') | list == (['log-path', 'repo1-path'] if item.local else ['log-path'])
+      vars:
+        pgbackrest_install: true
+        pgbackrest_repo_host: "{{ item.host | default('') }}"
+        pgbackrest_repo_type: "{{ item.type | default('posix') }}"
+        cloud_backup_provider: "{{ item.cloud | default('') }}"
+        pgbackrest_auto_conf: "{{ item.auto | default(true) }}"
+        pgbackrest_conf:
+          global: >-
+            {{ [{'option': 'log-path', 'value': '/logs'}, {'option': 'repo1-path', 'value': '/repo' if item.local else '/'}]
+               + (item.options | default([])) }}
+      loop:
+        - { local: true }
+        - { local: false, type: s3 }
+        - { local: false, host: backup }
+        - { local: false, options: [{ option: repo1-type, value: gcs }] }
+        - { local: false, options: [{ option: repo1-host, value: backup }] }
+        - { local: false, cloud: azure }
+        - { local: true, cloud: aws, auto: false }

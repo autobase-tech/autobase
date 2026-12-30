@@ -1,0 +1,10 @@
+---
+# etcd, HAProxy with confd, keepalived holding the VIP, PgBouncer, pgBackRest
+dcs_type: "etcd"
+etcd_bin_dir: "/opt/etcd+test.1" # include regex metacharacters in the executable path
+etcd_metrics_port: 2381 # etcd does not start if it cannot bind this port
+with_haproxy_load_balancing: true
+pgbouncer_install: true
+pgbackrest_install: true
+# A custom TLS directory shared by PostgreSQL, Patroni and PgBouncer.
+tls_dir: "/pool/tls"

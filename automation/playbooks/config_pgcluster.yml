@@ -223,6 +223,37 @@
         - pgbackrest_auto_conf | default(true) | bool # to be able to disable auto backup settings
       tags: always
 
+# Dedicated DCS and load balancer hosts do not participate in the PostgreSQL plays.
+# Leave shared infrastructure alone when configuring a single shard.
+- name: vitabaks.autobase.config_pgcluster | Configure SELinux on dedicated service hosts
+  hosts: "etcd_cluster:consul_instances:balancers:!postgres_cluster"
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  environment: "{{ proxy_env | default({}) }}"
+  roles:
+    - role: vitabaks.autobase.common
+  tasks:
+    - block:
+        - name: Gather platform and SELinux facts
+          ansible.builtin.setup:
+            gather_subset: [min, selinux]
+
+        - name: Configure SELinux for installed services
+          ansible.builtin.include_role:
+            name: vitabaks.autobase.selinux
+          vars:
+            selinux_configure_existing: true
+          when: ansible_os_family == "RedHat"
+      when:
+        - target_shard | default('all') == 'all'
+        - selinux_confine_services | bool or selinux_state | length > 0
+        - >-
+          ('etcd_cluster' in group_names and dcs_type == 'etcd' and not dcs_exists | bool)
+          or ('consul_instances' in group_names and dcs_type == 'consul')
+          or ('balancers' in group_names and with_haproxy_load_balancing | bool)
+      tags: selinux, selinux_policy, selinux_contexts
+
 - name: vitabaks.autobase.config_pgcluster | Configure PostgreSQL Cluster
   hosts: "primary:secondary:&autobase_{{ target_shard | default('all') }}"
   become: true
@@ -311,6 +342,9 @@
     - role: vitabaks.autobase.sudo
     - role: vitabaks.autobase.swap
     - role: vitabaks.autobase.sysctl
+    - role: vitabaks.autobase.selinux
+      vars:
+        selinux_configure_existing: true
     - role: vitabaks.autobase.transparent_huge_pages
     - role: vitabaks.autobase.pam_limits
     - role: vitabaks.autobase.io_scheduler

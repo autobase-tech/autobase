@@ -83,6 +83,17 @@
     - /var/lib/haproxy/dev
   tags: haproxy, load_balancing
 
+- name: Apply SELinux file contexts to the HAProxy configuration directory
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+    apply:
+      tags: haproxy, load_balancing, selinux
+  vars:
+    selinux_relabel_paths: ["/etc/haproxy"]
+  when: ansible_os_family == "RedHat"
+  tags: haproxy, load_balancing, selinux
+
 - name: Generate conf file "/etc/haproxy/haproxy.cfg"
   ansible.builtin.template:
     src: templates/haproxy.cfg.j2
@@ -213,10 +224,13 @@
         state: true
         persistent: true
 
-    - name: selinux | change the haproxy_t domain to permissive
+    # The SELinux role removes the exception once the service policy is installed.
+    - name: selinux | allow permissive HAProxy without service confinement
       community.general.selinux_permissive:
         name: haproxy_t
         permissive: true
-  when: ansible_selinux.status is defined and ansible_selinux.status == 'enabled'
-  ignore_errors: true
+  when:
+    - ansible_selinux.status | default('') == 'enabled'
+    - not selinux_confine_services | default(false) | bool
+  ignore_errors: true # noqa ignore-errors
   tags: haproxy, load_balancing, haproxy_selinux

@@ -37,6 +37,17 @@
     - /etc/confd/templates
   tags: confd_dir, confd_conf, confd
 
+- name: Apply SELinux file contexts to confd
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+    apply:
+      tags: confd_dir, confd_conf, confd, selinux
+  vars:
+    selinux_relabel_paths: ["/usr/local/bin/confd", "/etc/confd"]
+  when: ansible_os_family == "RedHat"
+  tags: confd_dir, confd_conf, confd, selinux
+
 # TLS (etcd)
 - name: Copy etcd cert files for confd
   ansible.builtin.include_role:

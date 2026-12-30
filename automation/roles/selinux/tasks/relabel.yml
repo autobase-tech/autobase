@@ -1,0 +1,40 @@
+---
+# Apply the file contexts of the autobase_* policy modules to paths that a service role has
+# just installed or created (binaries copied by pip or unarchive, data directories created
+# before the module was loaded). Call it right before the service starts:
+#
+#   - ansible.builtin.include_role:
+#       name: vitabaks.autobase.selinux
+#       tasks_from: relabel
+#       apply: # the tags of the include itself do not reach the tasks below
+#         tags: etcd, selinux
+#     vars:
+#       selinux_relabel_paths: ["/usr/local/bin/etcd", "/var/lib/etcd"]
+#     tags: etcd, selinux
+- block:
+    - name: SELinux | label service parent directories
+      ansible.builtin.import_tasks: parents.yml
+
+    - name: SELinux | apply file contexts to {{ selinux_relabel_paths | join(', ') }}
+      ansible.builtin.shell: |
+        set -e
+        check_label_first={{ selinux_check_label_first | default('') | quote }}
+        for path in {{ selinux_relabel_paths | map('quote') | join(' ') }}; do
+          if [ "$path" = "$check_label_first" ] && [ -d "$path" ] && matchpathcon -V "$path" >/dev/null; then
+            continue
+          fi
+          if [ -e "$path" ] || [ -L "$path" ]; then
+            restorecon -R -v -- "$path"
+          fi
+        done
+      register: selinux_relabel_result
+      changed_when: selinux_relabel_result.stdout | length > 0
+  vars:
+    ansible_python_interpreter: "{{ selinux_python_interpreter }}"
+  when:
+    - ansible_os_family == "RedHat"
+    - ansible_selinux.status is defined
+    - ansible_selinux.status == "enabled"
+    - selinux_confine_services | bool
+    - selinux_relabel_paths | default([]) | length > 0
+  tags: selinux, selinux_contexts

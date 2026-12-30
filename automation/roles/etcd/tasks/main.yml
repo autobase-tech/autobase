@@ -44,6 +44,12 @@
           - --no-same-owner
         remote_src: true
 
+    - name: Ensure the custom etcd binary directory exists
+      ansible.builtin.file:
+        path: "{{ etcd_bin_dir }}"
+        state: directory
+      when: etcd_bin_dir not in ['/usr/bin', '/usr/local/bin']
+
     - name: Copy "etcd" and "etcdctl" binary files to {{ etcd_bin_dir | default('/usr/local/bin') }}
       ansible.builtin.copy:
         src: "/tmp/{{ etcd_package_repo.split('.tar.gz')[0] | basename }}/{{ item }}"
@@ -157,6 +163,17 @@
   when:
     - etcd_conf_dir | default('/etc/etcd') == '/etc/etcd'
     - etcd_installation_method == "rpm"
+
+- name: Apply SELinux file contexts to the etcd binary and data directory
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: relabel
+    apply:
+      tags: etcd, etcd_start, selinux
+  vars:
+    selinux_relabel_paths: "{{ selinux_etcd_paths }}"
+  when: ansible_os_family == "RedHat"
+  tags: etcd, etcd_start, selinux
 
 - name: Start etcd service and check cluster health
   ansible.builtin.include_tasks: start.yml

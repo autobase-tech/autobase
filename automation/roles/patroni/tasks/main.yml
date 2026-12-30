@@ -517,6 +517,15 @@
   when: not postgresql_exists | default(false) | bool or patroni_cluster_bootstrap_method != "initdb"
   tags: patroni, point_in_time_recovery
 
+- name: Prepare PostgreSQL | apply SELinux file contexts to the PostgreSQL directories
+  ansible.builtin.include_role:
+    name: vitabaks.autobase.selinux
+    tasks_from: contexts
+    apply:
+      tags: patroni, point_in_time_recovery, selinux
+  when: ansible_os_family == "RedHat"
+  tags: patroni, point_in_time_recovery, selinux
+
 - block: # when postgresql exists
     - block: # for master only
         - name: Prepare PostgreSQL | check PostgreSQL is started on Master
