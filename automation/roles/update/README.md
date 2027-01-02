@@ -179,6 +179,8 @@ When using load balancing for read-only traffic (the "Type A" and "Type C" schem
 
 #### 4. POST-UPDATE: Update extensions
 
+For optional release-specific repairs, see [Extension maintenance](../extension_maintenance/README.md).
+
 - Update extensions
   - Get the current Patroni Cluster Leader Node
   - Get a list of databases

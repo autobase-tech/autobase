@@ -441,6 +441,9 @@ postgresql_default_pgpass:
 postgresql_cli_passfile: "{{ postgresql_home_dir }}/.pgpass_autobase"
 
 # Index maintenance
+# Opt in during an externally drained maintenance window, e.g. ["postgis:6173"].
+postgresql_extension_maintenance_rules: []
+
 # Automatic reindexing of PostgreSQL indexes (bloat cleanup) using pg_auto_reindexer
 postgresql_index_maintenance:
   enabled: "{{ postgresql_index_maintenance_enabled | default(true) }}"
